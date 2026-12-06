@@ -123,7 +123,7 @@
                     <div class="space-y-1.5 p-3.5 rounded-xl bg-slate-50/70 border border-slate-100">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Penyewa (Customer)</span>
                         <p class="font-bold text-slate-800 text-sm">{{ $order?->user?->name ?? 'Penyewa' }}</p>
-                        <p class="text-slate-500">{{ $order?->user?->email ?? '-' }}</p>
+                        <p class="text-slate-500">{{ $order?->user?->display_email ?? '-' }}</p>
                         <p class="text-slate-500">Alamat: {{ $order?->shipping_address ?? '-' }}</p>
                     </div>
 

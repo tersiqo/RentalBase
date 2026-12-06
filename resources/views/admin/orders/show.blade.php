@@ -236,7 +236,7 @@
                 </div>
                 <div>
                     <p class="text-xs text-gray-400 uppercase font-bold mb-1">Email</p>
-                    <p class="font-semibold text-gray-900">{{ $order->user->email ?? '-' }}</p>
+                    <p class="font-semibold text-gray-900">{{ $order->user->display_email ?? '-' }}</p>
                 </div>
                 <div>
                     <p class="text-xs text-gray-400 uppercase font-bold mb-1">Nomor Telepon / WhatsApp</p>
@@ -638,7 +638,14 @@
                     </div>
                 @endif
             @else
-                <p class="text-xs text-gray-400 italic">Belum ada catatan pembayaran untuk pesanan ini.</p>
+                @if(in_array($order->status, ['siap_kirim', 'diproses', 'dikonfirmasi', 'dikirim', 'sedang_disewa', 'dikembalikan', 'menunggu_pembayaran_denda', 'selesai']))
+                    <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 space-y-1">
+                        <p class="font-bold text-emerald-900">Lunas &mdash; Pembayaran Tunai / Langsung di Toko</p>
+                        <p class="text-emerald-700 leading-relaxed">Pesanan ini disetujui melalui pembayaran tunai langsung di tempat tanpa unggahan struk transfer.</p>
+                    </div>
+                @else
+                    <p class="text-xs text-gray-400 italic">Belum ada catatan pembayaran untuk pesanan ini.</p>
+                @endif
             @endif
         </div>
 

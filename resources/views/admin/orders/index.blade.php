@@ -8,9 +8,19 @@
 <div x-data="{ modalImage: null, openImageModal(url) { this.modalImage = url; }, closeImageModal() { this.modalImage = null; } }">
 
 {{-- Header --}}
-<div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900 tracking-tight">Master Pesanan</h1>
-    <p class="text-sm text-gray-500 mt-1">Pantau seluruh pesanan dari semua status yang masuk ke toko kamu.</p>
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+        <h1 class="text-2xl font-extrabold text-gray-900 tracking-tight">Master Pesanan</h1>
+        <p class="text-sm text-gray-500 mt-1">Pantau seluruh pesanan dari semua status yang masuk ke toko kamu.</p>
+    </div>
+    <button type="button"
+            @click="$dispatch('open-manual-order-modal')"
+            class="px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-sm shadow-orange-500/25 flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+        </svg>
+        Catat Reservasi Manual
+    </button>
 </div>
 
 {{-- Notifikasi sukses --}}
@@ -321,5 +331,7 @@
 </div>
 
 </div>
+
+@include('admin.orders.partials.manual-order-modal')
 
 @endsection
