@@ -3,14 +3,27 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
+use App\Models\ClientPaymentMethod;
 use App\Models\EquipmentUnit;
+use App\Models\IdentityGuarantee;
 use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Payment;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\KtpWatermarkService;
+use App\Services\StorageHelper;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
@@ -45,13 +58,15 @@ class OrderController extends Controller
             // WAJIB ADA: batasi hanya pesanan milik toko ini
             ->where('client_id', $clientId)
 
-            // Filter pencarian: nama customer ATAU kode order
+            // Filter pencarian: nama/no. HP customer ATAU kode order
             ->when($search, function ($query, $search) {
-                $query->where(function ($q) use ($search) {
-                    $q->whereHas('user', function ($userQuery) use ($search) {
-                        $userQuery->where('name', 'ILIKE', '%' . $search . '%');
+                $needle = '%' . strtolower(trim($search)) . '%';
+                $query->where(function ($q) use ($needle) {
+                    $q->whereHas('user', function ($userQuery) use ($needle) {
+                        $userQuery->whereRaw('LOWER(name) LIKE ?', [$needle])
+                            ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$needle]);
                     })
-                    ->orWhere('order_number', 'ILIKE', '%' . $search . '%');
+                    ->orWhereRaw('LOWER(order_number) LIKE ?', [$needle]);
                 });
             })
 
@@ -97,7 +112,12 @@ class OrderController extends Controller
             'batal'               => 'Batal / Ditolak',
         ];
 
-        return view('admin.orders.index', compact('orders', 'statusOptions'));
+        $manualModalData = self::getManualOrderModalData($clientId);
+
+        return view('admin.orders.index', array_merge(
+            compact('orders', 'statusOptions', 'client'),
+            $manualModalData
+        ));
     }
 
     /**
@@ -495,5 +515,418 @@ class OrderController extends Controller
 
             return redirect()->back()->with('success', 'Refund pesanan #' . $lockedOrder->order_number . ' berhasil diproses dan bukti tersimpan.');
         });
+    }
+
+    /**
+     * Data ringan untuk modal Catat Reservasi Manual (produk aktif & metode pembayaran aktif milik toko).
+     */
+    public static function getManualOrderModalData(int $clientId): array
+    {
+        $manualProducts = Product::where('client_id', $clientId)
+            ->where('status', 'aktif')
+            ->withCount(['units as available_units_count' => function ($q) {
+                $q->whereNotIn('status', ['rusak', 'maintenance']);
+            }])
+            ->orderBy('name')
+            ->get(['id', 'name', 'rental_price_per_day']);
+
+        $manualPaymentMethods = ClientPaymentMethod::where('client_id', $clientId)
+            ->where('is_active', true)
+            ->orderBy('bank_name')
+            ->get(['id', 'bank_name', 'account_number', 'account_holder']);
+
+        return compact('manualProducts', 'manualPaymentMethods');
+    }
+
+    /**
+     * Endpoint JSON pencarian customer terdaftar untuk modal Catat Reservasi Manual.
+     */
+    public function searchCustomers(Request $request)
+    {
+        [, $client] = $this->resolveAdminClient();
+
+        $q = trim((string) $request->input('q', ''));
+        $needle = '%' . strtolower($q) . '%';
+
+        $customers = User::where('role', 'customer')
+            ->when($q !== '', function ($query) use ($needle) {
+                $query->where(function ($sub) use ($needle) {
+                    $sub->whereRaw('LOWER(name) LIKE ?', [$needle])
+                        ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$needle])
+                        ->orWhereRaw('LOWER(email) LIKE ?', [$needle]);
+                });
+            })
+            ->latest('id')
+            ->limit(15)
+            ->get(['id', 'name', 'phone', 'email'])
+            ->map(fn (User $customer) => [
+                'id'            => $customer->id,
+                'name'          => $customer->name,
+                'phone'         => $customer->phone ?? '-',
+                'display_email' => $customer->display_email,
+            ]);
+
+        return response()->json([
+            'client_id' => $client->id,
+            'customers' => $customers,
+        ]);
+    }
+
+    /**
+     * Endpoint JSON pengecekan sisa unit tersedia per periode tanggal untuk modal Catat Reservasi Manual.
+     */
+    public function checkAvailability(Request $request)
+    {
+        [, $client] = $this->resolveAdminClient();
+
+        $validated = $request->validate([
+            'start_date'  => 'required|date',
+            'end_date'    => 'required|date|after:start_date',
+            'rental_time' => 'nullable|date_format:H:i',
+        ]);
+
+        $rentalTime = $validated['rental_time'] ?? '09:00';
+        $startDate = Carbon::parse($validated['start_date'])->setTimeFromTimeString($rentalTime);
+        $endDate = Carbon::parse($validated['end_date'])->setTimeFromTimeString($rentalTime);
+
+        $availability = Product::where('client_id', $client->id)
+            ->where('status', 'aktif')
+            ->get()
+            ->mapWithKeys(fn (Product $product) => [
+                $product->id => $product->getAvailableUnitsForPeriod($startDate, $endDate),
+            ]);
+
+        return response()->json([
+            'availability' => $availability,
+        ]);
+    }
+
+    /**
+     * Simpan pesanan manual (walk-in / via WhatsApp) oleh admin toko.
+     */
+    public function storeManual(Request $request, KtpWatermarkService $ktpWatermarkService)
+    {
+        [$admin, $client] = $this->resolveAdminClient();
+
+        $validated = $request->validate([
+            'customer_mode'            => ['required', Rule::in(['new', 'existing'])],
+            'existing_user_id'         => ['required_if:customer_mode,existing', 'nullable', 'integer', 'exists:users,id'],
+            'customer_name'            => ['required_if:customer_mode,new', 'nullable', 'string', 'max:255'],
+            'customer_phone'           => ['required_if:customer_mode,new', 'nullable', 'string', 'max:30'],
+            'customer_email'           => ['nullable', 'email', 'max:255'],
+            'start_date'               => ['required', 'date', 'after_or_equal:today'],
+            'end_date'                 => ['required', 'date', 'after:start_date'],
+            'rental_time'              => ['required', 'date_format:H:i'],
+            'items'                    => ['required', 'array', 'min:1'],
+            'items.*.product_id'       => ['required', 'integer'],
+            'items.*.quantity'         => ['required', 'integer', 'min:1'],
+            'shipping_method'          => ['required', Rule::in([Order::SHIPPING_AMBIL_TOKO, Order::SHIPPING_KURIR])],
+            'shipping_address'         => ['required_if:shipping_method,' . Order::SHIPPING_KURIR, 'nullable', 'string', 'min:10', 'max:1000'],
+            'payment_status'           => ['required', Rule::in(['cash_paid', 'transfer_paid', 'unpaid'])],
+            'client_payment_method_id' => ['required_if:payment_status,transfer_paid', 'nullable', 'integer'],
+            'payment_proof'            => ['required_if:payment_status,transfer_paid', 'nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
+            'attach_ktp'               => ['nullable', 'boolean'],
+            'ktp_full_name'            => ['required_if:attach_ktp,1', 'nullable', 'string', 'max:255'],
+            'ktp_identity_number'      => ['required_if:attach_ktp,1', 'nullable', 'string', 'digits:16'],
+            'ktp_identity_address'     => ['required_if:attach_ktp,1', 'nullable', 'string', 'min:5', 'max:1000'],
+            'ktp_document_image'       => ['required_if:attach_ktp,1', 'nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
+            'ktp_face_image'           => ['required_if:attach_ktp,1', 'nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
+        ], [
+            'existing_user_id.required_if'         => 'Silakan pilih customer terdaftar terlebih dahulu.',
+            'customer_name.required_if'            => 'Nama customer wajib diisi.',
+            'customer_phone.required_if'           => 'Nomor HP / WhatsApp customer wajib diisi.',
+            'customer_email.email'                 => 'Format email customer tidak valid.',
+            'start_date.after_or_equal'            => 'Tanggal mulai sewa minimal hari ini.',
+            'end_date.after'                       => 'Tanggal selesai sewa harus setelah tanggal mulai.',
+            'rental_time.required'                 => 'Jam mulai sewa wajib dipilih.',
+            'items.required'                       => 'Minimal pilih 1 produk untuk disewa.',
+            'items.min'                            => 'Minimal pilih 1 produk untuk disewa.',
+            'shipping_address.required_if'         => 'Alamat pengiriman wajib diisi untuk metode kurir antar.',
+            'shipping_address.min'                 => 'Alamat pengiriman minimal 10 karakter.',
+            'client_payment_method_id.required_if' => 'Silakan pilih rekening/QRIS tujuan pembayaran.',
+            'payment_proof.required_if'            => 'Foto bukti transfer wajib diunggah untuk pembayaran transfer/QRIS.',
+            'ktp_full_name.required_if'            => 'Nama lengkap sesuai KTP wajib diisi.',
+            'ktp_identity_number.required_if'      => 'NIK (16 digit) wajib diisi.',
+            'ktp_identity_number.digits'           => 'NIK harus terdiri dari tepat 16 digit angka.',
+            'ktp_identity_address.required_if'     => 'Alamat sesuai KTP wajib diisi.',
+            'ktp_document_image.required_if'       => 'Foto KTP wajib diunggah jika jaminan KTP dilampirkan.',
+            'ktp_face_image.required_if'           => 'Foto selfie memegang KTP wajib diunggah jika jaminan KTP dilampirkan.',
+        ]);
+
+        $startDay = Carbon::parse($validated['start_date'])->startOfDay();
+        $endDay = Carbon::parse($validated['end_date'])->startOfDay();
+        $rentalTime = $validated['rental_time'];
+
+        if ($startDay->isToday()) {
+            $selectedDateTime = Carbon::parse($validated['start_date'] . ' ' . $rentalTime);
+            if ($selectedDateTime->lt(now()->subMinutes(15))) {
+                throw ValidationException::withMessages([
+                    'rental_time' => 'Jam mulai sewa tidak boleh menggunakan waktu yang sudah lewat untuk penyewaan hari ini.',
+                ]);
+            }
+        }
+
+        $startDate = Carbon::parse($validated['start_date'])->setTimeFromTimeString($rentalTime);
+        $endDate = Carbon::parse($validated['end_date'])->setTimeFromTimeString($rentalTime);
+        $durationDays = max(1, (int) $startDay->diffInDays($endDay));
+
+        $aggregatedQuantities = [];
+        foreach ($validated['items'] as $row) {
+            $productId = (int) $row['product_id'];
+            $aggregatedQuantities[$productId] = ($aggregatedQuantities[$productId] ?? 0) + (int) $row['quantity'];
+        }
+
+        $paymentStatus = $validated['payment_status'];
+        $shippingMethod = $validated['shipping_method'];
+        $shippingAddress = $shippingMethod === Order::SHIPPING_AMBIL_TOKO
+            ? 'Ambil langsung di toko'
+            : trim((string) $validated['shipping_address']);
+
+        $order = DB::transaction(function () use (
+            $request,
+            $validated,
+            $admin,
+            $client,
+            $aggregatedQuantities,
+            $startDate,
+            $endDate,
+            $durationDays,
+            $shippingMethod,
+            $shippingAddress,
+            $paymentStatus,
+            $ktpWatermarkService
+        ) {
+            $products = Product::where('client_id', $client->id)
+                ->where('status', 'aktif')
+                ->whereIn('id', array_keys($aggregatedQuantities))
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $lines = [];
+            $totalAmount = 0;
+
+            foreach ($aggregatedQuantities as $productId => $qty) {
+                $product = $products->get($productId);
+
+                if (! $product) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Salah satu produk yang dipilih tidak ditemukan atau tidak aktif di toko Anda.',
+                    ]);
+                }
+
+                $available = $product->getAvailableUnitsForPeriod($startDate, $endDate);
+                if ($qty > $available) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Stok "' . $product->name . '" pada periode tanggal tersebut tidak mencukupi. Sisa unit tersedia: ' . $available . '.',
+                    ]);
+                }
+
+                $subtotal = $durationDays * (float) $product->rental_price_per_day * $qty;
+                $totalAmount += $subtotal;
+
+                $lines[] = [
+                    'product'       => $product,
+                    'quantity'      => $qty,
+                    'price_per_day' => $product->rental_price_per_day,
+                    'subtotal'      => $subtotal,
+                ];
+            }
+
+            $paymentMethod = null;
+            if ($paymentStatus === 'transfer_paid') {
+                $paymentMethod = ClientPaymentMethod::where('id', $validated['client_payment_method_id'])
+                    ->where('client_id', $client->id)
+                    ->where('is_active', true)
+                    ->first();
+
+                if (! $paymentMethod) {
+                    throw ValidationException::withMessages([
+                        'client_payment_method_id' => 'Metode pembayaran yang dipilih tidak valid atau tidak aktif di toko Anda.',
+                    ]);
+                }
+            }
+
+            $customerUser = $this->resolveOrCreateManualCustomer($validated);
+
+            do {
+                $orderNumber = 'ORD-' . strtoupper(Str::random(6)) . '-' . date('Ymd');
+            } while (Order::where('order_number', $orderNumber)->exists());
+
+            $orderStatus = $paymentStatus === 'unpaid' ? 'menunggu_pembayaran' : 'siap_kirim';
+
+            $order = Order::create([
+                'client_id'         => $client->id,
+                'user_id'           => $customerUser->id,
+                'order_number'      => $orderNumber,
+                'rental_start_date' => $startDate,
+                'rental_end_date'   => $endDate,
+                'duration_days'     => $durationDays,
+                'total_amount'      => $totalAmount,
+                'shipping_address'  => $shippingAddress,
+                'shipping_method'   => $shippingMethod,
+                'status'            => $orderStatus,
+            ]);
+
+            foreach ($lines as $line) {
+                OrderItem::create([
+                    'order_id'      => $order->id,
+                    'product_id'    => $line['product']->id,
+                    'quantity'      => $line['quantity'],
+                    'price_per_day' => $line['price_per_day'],
+                    'subtotal'      => $line['subtotal'],
+                ]);
+            }
+
+            $disk = StorageHelper::disk();
+
+            if ($paymentStatus === 'transfer_paid' && $paymentMethod) {
+                $proofPath = $request->file('payment_proof')->store('payment_proofs/' . $client->id, $disk);
+
+                Payment::create([
+                    'order_id'                 => $order->id,
+                    'client_payment_method_id' => $paymentMethod->id,
+                    'amount'                   => $totalAmount,
+                    'payment_proof'            => $proofPath,
+                    'status'                   => 'terverifikasi',
+                    'notes'                    => 'Pembayaran manual dicatat oleh admin (' . ($admin->name ?? 'Admin') . ').',
+                    'verified_by'              => $admin->id,
+                    'paid_at'                  => now(),
+                    'verified_at'              => now(),
+                ]);
+            }
+
+            if ($request->boolean('attach_ktp')) {
+                $docPath = $ktpWatermarkService->storeWatermarked(
+                    $request->file('ktp_document_image'),
+                    $client->business_name ?? 'RentalBase',
+                    $disk
+                );
+                $facePath = $request->file('ktp_face_image')->store('identity_guarantees', $disk);
+
+                IdentityGuarantee::create([
+                    'order_id'                => $order->id,
+                    'customer_id'             => $customerUser->id,
+                    'full_name'               => trim((string) $validated['ktp_full_name']),
+                    'identity_number'         => trim((string) $validated['ktp_identity_number']),
+                    'identity_document_image' => $docPath,
+                    'face_image'              => $facePath,
+                    'identity_address'        => trim((string) $validated['ktp_identity_address']),
+                    'status'                  => 'diverifikasi',
+                    'reviewed_by'             => $admin->id,
+                ]);
+            }
+
+            ActivityLog::create([
+                'client_id'   => $client->id,
+                'user_id'     => $admin->id,
+                'action'      => 'manual_order_created',
+                'module'      => 'orders',
+                'description' => sprintf(
+                    'Reservasi manual #%s untuk pelanggan %s (Rp %s) dicatat oleh %s.',
+                    $order->order_number,
+                    $customerUser->name,
+                    number_format($totalAmount, 0, ',', '.'),
+                    $admin->name ?? 'Admin'
+                ),
+                'ip_address'  => $request->ip(),
+            ]);
+
+            return $order;
+        });
+
+        if ($order->status === 'menunggu_pembayaran') {
+            \App\Jobs\CancelUnpaidOrderJob::dispatch($order->id)->delay(now()->addHours(2));
+        }
+
+        return redirect()
+            ->route('admin.orders.show', $order->id)
+            ->with('success', 'Reservasi manual #' . $order->order_number . ' berhasil dibuat! Silakan lanjutkan alokasi unit fisik di bawah.');
+    }
+
+    /**
+     * Resolve user admin & tenant client aktif.
+     */
+    private function resolveAdminClient(): array
+    {
+        $user = Auth::user();
+        if (! $user) {
+            $user = User::whereNotNull('client_id')->first();
+        }
+        $client = $user?->client;
+
+        if (! $user || ! $client) {
+            abort(403, 'Akun tidak terhubung ke toko.');
+        }
+
+        return [$user, $client];
+    }
+
+    /**
+     * Cari atau buat akun customer untuk pesanan manual (deduplikasi by email/phone).
+     */
+    private function resolveOrCreateManualCustomer(array $validated): User
+    {
+        if ($validated['customer_mode'] === 'existing') {
+            $existing = User::where('id', $validated['existing_user_id'])
+                ->where('role', 'customer')
+                ->first();
+
+            if (! $existing) {
+                throw ValidationException::withMessages([
+                    'existing_user_id' => 'Akun customer yang dipilih tidak valid.',
+                ]);
+            }
+
+            return $existing;
+        }
+
+        $name = trim((string) $validated['customer_name']);
+        $phone = trim((string) $validated['customer_phone']);
+        $email = isset($validated['customer_email']) && trim((string) $validated['customer_email']) !== ''
+            ? strtolower(trim((string) $validated['customer_email']))
+            : null;
+
+        if ($email) {
+            $byEmail = User::whereRaw('LOWER(email) = ?', [$email])->first();
+            if ($byEmail) {
+                if ($byEmail->role !== 'customer') {
+                    throw ValidationException::withMessages([
+                        'customer_email' => 'Email tersebut sudah digunakan oleh akun non-customer.',
+                    ]);
+                }
+
+                if (empty(trim((string) $byEmail->phone))) {
+                    $byEmail->update(['phone' => $phone]);
+                }
+
+                return $byEmail;
+            }
+        }
+
+        $byPhone = User::where('role', 'customer')
+            ->where('phone', $phone)
+            ->first();
+
+        if ($byPhone) {
+            return $byPhone;
+        }
+
+        if (! $email) {
+            $digits = preg_replace('/\D+/', '', $phone) ?: 'guest';
+            do {
+                $email = 'walkin_' . $digits . '_' . strtolower(Str::random(6)) . '@' . User::WALKIN_EMAIL_DOMAIN;
+            } while (User::where('email', $email)->exists());
+        }
+
+        return User::create([
+            'client_id' => null,
+            'name'      => $name,
+            'email'     => $email,
+            'password'  => Hash::make(Str::random(24)),
+            'role'      => 'customer',
+            'phone'     => $phone,
+            'status'    => 'aktif',
+        ]);
     }
 }

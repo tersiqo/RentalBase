@@ -140,6 +140,9 @@ Route::prefix('admin')->middleware(['admin'])->name('admin.')->group(function ()
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
     Route::post('/logout', [AdminDashboardController::class, 'logout'])->name('logout');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
+    Route::get('/orders/manual/customers', [OrderController::class, 'searchCustomers'])->name('orders.manual.customers');
+    Route::get('/orders/manual/availability', [OrderController::class, 'checkAvailability'])->name('orders.manual.availability');
+    Route::post('/orders/manual', [OrderController::class, 'storeManual'])->name('orders.manual.store');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::post('/orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
     Route::post('/orders/{order}/reject', [OrderController::class, 'reject'])->name('orders.reject');
