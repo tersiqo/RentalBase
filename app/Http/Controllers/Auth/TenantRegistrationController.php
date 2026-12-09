@@ -9,6 +9,7 @@ use App\Models\ClientRegistration;
 use App\Models\Subscription;
 use App\Models\TenantProfile;
 use App\Models\User;
+use App\Services\SafeRedirectService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -101,8 +102,8 @@ class TenantRegistrationController extends Controller
         $request->session()->regenerate();
 
         if ($request->filled('redirect')) {
-            $redirectUrl = $request->input('redirect');
-            if (str_contains($redirectUrl, '/client/') || str_contains($redirectUrl, '127.0.0.1') || str_contains($redirectUrl, 'localhost') || str_starts_with($redirectUrl, '/') || str_starts_with($redirectUrl, url('/'))) {
+            $redirectUrl = SafeRedirectService::url($request->input('redirect'), '');
+            if ($redirectUrl !== '') {
                 return redirect($redirectUrl)->with('success', 'Pendaftaran akun berhasil! Anda kini dapat bertransaksi di seluruh toko RentalBase.');
             }
         }
@@ -191,18 +192,19 @@ class TenantRegistrationController extends Controller
             }
 
             if ($user->role === 'customer') {
-                $redirectUrl = $request->input('redirect');
-                if ($redirectUrl && (str_contains($redirectUrl, '/client/') || str_contains($redirectUrl, '127.0.0.1') || str_contains($redirectUrl, 'localhost') || str_starts_with($redirectUrl, '/') || str_starts_with($redirectUrl, url('/')))) {
+                $activeSubdomain = session('active_client_subdomain');
+                $defaultTarget = $activeSubdomain ? ('/client/' . $activeSubdomain) : '/#mitra-rental';
+
+                // Redirect balik ke halaman asal hanya boleh ke platform ini.
+                $redirectUrl = SafeRedirectService::url($request->input('redirect'), '');
+                if ($redirectUrl !== '') {
                     return redirect($redirectUrl);
                 }
 
-                $referer = $request->headers->get('referer');
-                if ($referer && str_contains($referer, '/client/')) {
+                $referer = SafeRedirectService::url($request->headers->get('referer'), '');
+                if ($referer !== '' && str_contains($referer, '/client/')) {
                     return redirect($referer);
                 }
-
-                $activeSubdomain = session('active_client_subdomain');
-                $defaultTarget = $activeSubdomain ? ('/client/' . $activeSubdomain) : '/#mitra-rental';
 
                 return redirect()->intended($defaultTarget);
             }
@@ -244,7 +246,7 @@ class TenantRegistrationController extends Controller
         $request->session()->regenerateToken();
 
         if ($request->filled('redirect')) {
-            return redirect($request->input('redirect'));
+            return redirect(SafeRedirectService::url($request->input('redirect'), '/'));
         }
 
         if ($referer && (str_contains($referer, '/my-orders') || str_contains($referer, '/checkout'))) {
