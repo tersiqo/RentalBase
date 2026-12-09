@@ -81,6 +81,10 @@ class CheckExpiredSubscriptions extends Command
                             $suspendedClientsCount++;
                         }
 
+                        User::where('client_id', $lockedClient->id)
+                            ->where('role', 'admin_rental')
+                            ->update(['status' => 'suspended']);
+
                         // Kirim notifikasi peringatan masa aktif (idempoten: cek agar tidak dikirim ganda dalam 24 jam)
                         $this->sendExpirationNotifications($lockedClient, $lockedSub);
                     }

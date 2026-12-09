@@ -308,6 +308,19 @@ class OwnerTenantController extends Controller
                 Subscription::create($subscriptionData);
             }
 
+            if ($status === 'aktif') {
+                $client->update(['status' => 'aktif']);
+                User::where('client_id', $client->id)
+                    ->where('role', 'admin_rental')
+                    ->update(['status' => 'aktif']);
+            } elseif (in_array($status, ['kadaluarsa', 'nonaktif'], true)) {
+                $clientStatus = $status === 'nonaktif' ? 'nonaktif' : 'suspended';
+                $client->update(['status' => $clientStatus]);
+                User::where('client_id', $client->id)
+                    ->where('role', 'admin_rental')
+                    ->update(['status' => $clientStatus === 'nonaktif' ? 'nonaktif' : 'suspended']);
+            }
+
             DB::commit();
 
             return redirect()->back()->with('success', "Subscription tenant '{$client->business_name}' berhasil diperbarui ke paket " . ucfirst($plan) . " (Status: " . ucfirst($status) . ").");
