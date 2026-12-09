@@ -159,6 +159,30 @@ class TenantRegistrationTest extends TestCase
         $this->assertDatabaseMissing('subscriptions', ['plan_name' => 'professional']);
     }
 
+    public function test_setup_theme_restores_saved_custom_color_when_returning_from_payment(): void
+    {
+        $this->withoutVite();
+
+        $client = Client::create([
+            'business_name' => 'Toko Warna Custom',
+            'subdomain' => 'tokowarnacustom',
+            'status' => 'pending_setup',
+            'theme_color' => '#12AB34',
+        ]);
+
+        $admin = User::factory()->create([
+            'client_id' => $client->id,
+            'role' => 'admin_rental',
+            'status' => 'pending_setup',
+        ]);
+
+        $response = $this->actingAs($admin)->get('/register-tenant?step=theme');
+
+        $response->assertOk();
+        $response->assertViewIs('auth.setup-theme');
+        $response->assertSee('12AB34');
+    }
+
     public function test_setup_stage_does_not_enter_owner_verification_queue(): void
     {
         $this->withoutVite();
