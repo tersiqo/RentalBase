@@ -351,6 +351,18 @@ class TenantRegistrationController extends Controller
         SubdomainNormalizer::normalizeRequest($request);
 
         if ($request->filled('business_name')) {
+            // Jangan izinkan percabangan legacy membuat tenant langsung dari POST mentah.
+            // Pendaftaran lengkap harus melalui Step 1 (session akun), Step 2 (info),
+            // tema, lalu konfirmasi pembayaran.
+            if (! Auth::check() && ! $request->session()->has('tenant_registration.account')) {
+                return response()->json([
+                    'message' => 'Pendaftaran langsung tidak diperbolehkan. Mulai dari form pendaftaran bertahap.',
+                    'errors' => [
+                        'registration_flow' => ['Gunakan alur pendaftaran tahap agar bukti pembayaran dapat divalidasi.'],
+                    ],
+                ], 422);
+            }
+
             $request->validate([
                 'username' => 'required|string|max:255|unique:users,name|alpha_dash',
                 'email' => 'required|string|email|max:255|unique:users,email',
