@@ -556,6 +556,151 @@ class OwnerRegistrationVerificationTest extends TestCase
         $this->assertEquals('pending_setup', $user->status);
     }
 
+    public function test_rejected_tenant_logout_preserves_account_for_later_login(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'status' => 'ditolak',
+        ]);
+
+        $user = User::create([
+            'name' => 'Slamet Tenant',
+            'email' => 'slamet@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'ditolak',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'plan_name' => 'starter',
+            'admin_name' => 'Slamet Tenant',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/logout')->assertRedirect();
+        $this->assertGuest();
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'status' => 'pending_setup']);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('subscriptions', ['id' => $subscription->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('client_registrations', [
+            'id' => $registration->id,
+            'status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_logout_after_updating_rejected_registration_keeps_revision_state(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'status' => 'ditolak',
+        ]);
+
+        $user = User::create([
+            'name' => 'Slamet Tenant',
+            'email' => 'slamet@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'ditolak',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'plan_name' => 'starter',
+            'admin_name' => 'Slamet Tenant',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/register-tenant', [
+            'business_name' => 'Slamet Rent Car Revisi',
+            'subdomain' => 'slametrent',
+            'description' => 'Dokumen pendaftaran sudah diperbaiki.',
+            'owner_name' => 'Slamet Tenant',
+            'phone' => '081234567899',
+            'address' => 'Jl. Kebon Jeruk No. 5',
+            'plan_name' => 'starter',
+            'terms' => '1',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/logout')->assertRedirect();
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'status' => 'pending_setup']);
+        $this->assertDatabaseHas('clients', [
+            'id' => $client->id,
+            'business_name' => 'Slamet Rent Car Revisi',
+            'status' => 'ditolak',
+        ]);
+        $this->assertDatabaseHas('subscriptions', ['id' => $subscription->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('client_registrations', [
+            'id' => $registration->id,
+            'business_name' => 'Slamet Rent Car Revisi',
+            'status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_rejected_tenant_can_view_setup_form_with_rejection_reason_alert(): void
     {
         $this->withoutVite();

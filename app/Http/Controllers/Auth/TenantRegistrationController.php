@@ -236,7 +236,7 @@ class TenantRegistrationController extends Controller
             $activeSubdomain = $client?->subdomain;
         }
 
-        if ($user && $user->status === 'pending_setup') {
+        if ($user && $user->status === 'pending_setup' && ! $this->isRejectedRegistrationRevision($user)) {
             if ($user->client_id && ($client = Client::find($user->client_id))) {
                 ClientRegistration::where('admin_email', $user->email)->delete();
                 Subscription::where('client_id', $client->id)->delete();
@@ -483,6 +483,10 @@ class TenantRegistrationController extends Controller
         })->where('status', 'pending_setup')->get();
 
         foreach ($abandonedUsers as $abandonedUser) {
+            if ($this->isRejectedRegistrationRevision($abandonedUser)) {
+                continue;
+            }
+
             if ($abandonedUser->client_id && ($client = Client::find($abandonedUser->client_id))) {
                 ClientRegistration::where('admin_email', $abandonedUser->email)->delete();
                 Subscription::where('client_id', $client->id)->delete();
@@ -543,6 +547,13 @@ class TenantRegistrationController extends Controller
 
         $adminEmail = $user ? $user->email : ($accountData['email'] ?? null);
         $clientId = $user ? $user->client_id : null;
+        $existingRegistration = $adminEmail
+            ? ClientRegistration::where('admin_email', $adminEmail)->latest()->first()
+            : null;
+        $existingClient = $clientId ? Client::find($clientId) : null;
+        $isRejectedRevision = $existingClient?->status === 'ditolak'
+            || $existingRegistration?->status === 'ditolak'
+            || filled($existingRegistration?->rejection_reason);
 
         $request->validate([
             'business_name' => 'required|string|max:255',
@@ -610,7 +621,7 @@ class TenantRegistrationController extends Controller
                 'description' => $request->description,
                 'logo' => $logoPath,
                 'subdomain' => $request->subdomain,
-                'status' => 'pending_setup',
+                'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
             ];
 
             if ($user->client_id && ($existingClient = Client::find($user->client_id))) {
@@ -645,8 +656,8 @@ class TenantRegistrationController extends Controller
                     'billing_cycle' => 'monthly',
                     'start_date' => now(),
                     'end_date' => now()->addMonth(),
-                    'status' => 'pending_setup',
-                    'payment_status' => $initialPaymentStatus,
+                    'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
+                    'payment_status' => $isRejectedRevision ? 'ditolak' : $initialPaymentStatus,
                 ]
             );
 
@@ -660,9 +671,11 @@ class TenantRegistrationController extends Controller
                     'admin_name' => $request->owner_name,
                     'admin_phone' => $request->phone,
                     'admin_password' => $user->password,
-                    'status' => 'pending_setup',
-                    'payment_status' => $initialPaymentStatus,
-                    'rejection_reason' => null,
+                    'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
+                    'payment_status' => $isRejectedRevision ? 'ditolak' : $initialPaymentStatus,
+                    'rejection_reason' => $isRejectedRevision
+                        ? ($existingRegistration?->rejection_reason ?? $request->session()->get('rejection_reason'))
+                        : null,
                 ]
             );
 
@@ -680,6 +693,20 @@ class TenantRegistrationController extends Controller
 
             return back()->withInput()->with('error', 'Terjadi kesalahan saat menyimpan data pendaftaran. Silakan coba lagi.');
         }
+    }
+
+    private function isRejectedRegistrationRevision(User $user): bool
+    {
+        if ($user->client?->status === 'ditolak') {
+            return true;
+        }
+
+        return ClientRegistration::where('admin_email', $user->email)
+            ->where(function ($query) {
+                $query->where('status', 'ditolak')
+                    ->orWhereNotNull('rejection_reason');
+            })
+            ->exists();
     }
 
     private function getMaxProducts($plan)
