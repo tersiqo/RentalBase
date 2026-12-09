@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Client;
 use App\Models\Product;
+use App\Models\Subscription;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -138,6 +140,101 @@ class TenantSuspendedInterceptorIntegrationTest extends TestCase
 
         $response->assertStatus(503);
         $response->assertViewIs('errors.tenant-suspended');
+    }
+
+    public function test_suspended_admin_login_is_redirected_to_subscription_page_and_cannot_operate(): void
+    {
+        $tenant = Client::create([
+            'business_name' => 'Toko Suspended Admin',
+            'subdomain' => 'suspended-admin',
+            'status' => 'suspended',
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'admin_rental',
+            'status' => 'suspended',
+            'client_id' => $tenant->id,
+        ]);
+
+        $login = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'password',
+            'login_type' => 'admin',
+        ]);
+
+        $login->assertRedirect('/admin/subscriptions');
+
+        $this->actingAs($admin)->get('/admin/dashboard')
+            ->assertRedirect('/admin/subscriptions');
+
+        $this->actingAs($admin)->get('/admin/products')
+            ->assertRedirect('/admin/subscriptions');
+
+        $this->actingAs($admin)->get('/admin/orders')
+            ->assertRedirect('/admin/subscriptions');
+
+        $this->actingAs($admin)->get('/admin/subscriptions')
+            ->assertOk()
+            ->assertViewIs('admin.subscriptions.index');
+    }
+
+    public function test_expired_subscription_blocks_admin_even_before_cron_updates_tenant_status(): void
+    {
+        $tenant = Client::create([
+            'business_name' => 'Toko Masa Aktif Habis',
+            'subdomain' => 'masa-habis',
+            'status' => 'aktif',
+        ]);
+
+        Subscription::create([
+            'client_id' => $tenant->id,
+            'plan_name' => 'starter',
+            'max_products' => 50,
+            'max_users' => 5,
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => Carbon::now()->subMonths(2),
+            'end_date' => Carbon::now()->subDay(),
+            'status' => 'aktif',
+            'payment_status' => 'diverifikasi',
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'admin_rental',
+            'status' => 'aktif',
+            'client_id' => $tenant->id,
+        ]);
+
+        $login = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'password',
+            'login_type' => 'admin',
+        ]);
+
+        $login->assertRedirect('/admin/subscriptions');
+
+        $this->actingAs($admin)->get('/admin/products')
+            ->assertRedirect('/admin/subscriptions');
+    }
+
+    public function test_locked_admin_can_still_logout(): void
+    {
+        $tenant = Client::create([
+            'business_name' => 'Toko Logout Aman',
+            'subdomain' => 'logout-aman',
+            'status' => 'suspended',
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'admin_rental',
+            'status' => 'suspended',
+            'client_id' => $tenant->id,
+        ]);
+
+        $this->actingAs($admin)->post('/admin/logout')
+            ->assertRedirect();
+
+        $this->assertGuest();
     }
 }
 

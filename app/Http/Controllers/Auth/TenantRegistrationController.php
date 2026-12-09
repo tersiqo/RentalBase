@@ -11,6 +11,7 @@ use App\Models\TenantProfile;
 use App\Models\User;
 use App\Services\SafeRedirectService;
 use App\Services\SubdomainNormalizer;
+use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -178,6 +179,13 @@ class TenantRegistrationController extends Controller
 
             if ($user->status === 'pending_setup') {
                 return redirect()->route('tenant.register');
+            }
+
+            if ($user->role === 'admin_rental' && TenantAccessGuard::isLocked($user->client)) {
+                $request->session()->regenerate();
+
+                return redirect()->route('admin.subscriptions.index')
+                    ->with('error', 'Operasional toko ditangguhkan. Perpanjang atau aktifkan langganan untuk melanjutkan pengelolaan toko.');
             }
 
             if ($user->status !== 'aktif') {
