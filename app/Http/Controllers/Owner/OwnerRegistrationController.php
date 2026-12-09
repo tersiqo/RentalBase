@@ -25,7 +25,8 @@ class OwnerRegistrationController extends Controller
         $status = $request->query('status', 'all');
         $search = $request->query('search');
 
-        $query = ClientRegistration::query();
+        $reviewableStatuses = ['menunggu_verifikasi', 'disetujui', 'ditolak'];
+        $query = ClientRegistration::query()->whereIn('status', $reviewableStatuses);
 
         if ($status !== 'all') {
             $query->where('status', $status);
@@ -65,7 +66,7 @@ class OwnerRegistrationController extends Controller
 
         // Hitung total berdasarkan status untuk tab badge
         $counts = [
-            'total'    => ClientRegistration::count(),
+            'total'    => ClientRegistration::whereIn('status', $reviewableStatuses)->count(),
             'menunggu' => ClientRegistration::where('status', 'menunggu_verifikasi')->count(),
             'disetujui' => ClientRegistration::where('status', 'disetujui')->count(),
             'ditolak'  => ClientRegistration::where('status', 'ditolak')->count(),
@@ -91,6 +92,10 @@ class OwnerRegistrationController extends Controller
         // Cegah pengiriman notifikasi ganda apabila request persetujuan diulang
         if ($reg->status === 'disetujui') {
             return redirect()->back()->with('info', 'Pendaftaran tenant ini sudah pernah diverifikasi sebelumnya.');
+        }
+
+        if ($reg->status !== 'menunggu_verifikasi') {
+            return redirect()->back()->with('error', 'Pengajuan ini belum siap ditinjau karena pendaftaran belum diselesaikan dan pembayaran belum dikonfirmasi.');
         }
 
         $targetUser = null;
@@ -170,6 +175,10 @@ class OwnerRegistrationController extends Controller
         // Cegah tolak pendaftaran yang sudah disetujui dan aktif
         if ($reg->status === 'disetujui') {
             return redirect()->back()->with('error', 'Pendaftaran tenant yang sudah disetujui tidak dapat ditolak.');
+        }
+
+        if ($reg->status !== 'menunggu_verifikasi') {
+            return redirect()->back()->with('error', 'Pengajuan ini belum siap ditinjau karena pendaftaran belum diselesaikan dan pembayaran belum dikonfirmasi.');
         }
 
         $reason = $request->input('rejection_reason');

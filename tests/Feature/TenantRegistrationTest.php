@@ -54,11 +54,11 @@ class TenantRegistrationTest extends TestCase
         $user->refresh();
         $this->assertEquals('pending_setup', $user->status);
 
-        // Client created with status menunggu_verifikasi
+        // Data tahap 2 belum masuk antrean Owner: tetap draft/pending_setup
         $this->assertDatabaseHas('clients', [
             'business_name' => 'Rental Maju Jaya',
             'subdomain' => 'majujaya',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
 
         // Visiting /register-tenant now shows setup-theme
@@ -150,13 +150,56 @@ class TenantRegistrationTest extends TestCase
         ]);
 
         $response->assertRedirect('/login');
-        $response->assertSessionHas('success', 'Pendaftaran berhasil diajukan. Silakan tunggu verifikasi dari Owner. Informasi persetujuan akan dikirimkan melalui email Anda.');
+        $response->assertSessionHas('success', 'Data awal pendaftaran tersimpan. Login kembali untuk melanjutkan tema dan konfirmasi pembayaran.');
 
         $this->assertGuest();
         $this->assertDatabaseHas('client_registrations', [
             'subdomain' => 'budikamera',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
+    }
+
+    public function test_setup_stage_does_not_enter_owner_verification_queue(): void
+    {
+        $this->withoutVite();
+
+        $user = User::create([
+            'name' => 'draftadmin',
+            'email' => 'draft@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'status' => 'pending_setup',
+        ]);
+
+        $response = $this->actingAs($user)->post('/register-tenant', [
+            'business_name' => 'Toko Draft Tidak Lengkap',
+            'subdomain' => 'draftbelumlengkap',
+            'description' => 'Pendaftaran masih tahap setup',
+            'owner_name' => 'Draft Admin',
+            'phone' => '081234567890',
+            'address' => 'Jl. Draft No. 1',
+            'plan_name' => 'starter',
+            'terms' => '1',
+        ]);
+
+        $response->assertRedirect('/register-tenant');
+
+        $this->assertDatabaseHas('client_registrations', [
+            'subdomain' => 'draftbelumlengkap',
+            'status' => 'pending_setup',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Owner Queue Test',
+            'email' => 'owner-queue@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'owner',
+            'status' => 'aktif',
+        ]);
+
+        $this->actingAs($owner)->get('/owner/registrations')
+            ->assertOk()
+            ->assertDontSee('Toko Draft Tidak Lengkap');
     }
 
     public function test_failed_validation_does_not_redirect_to_login_and_preserves_input(): void
@@ -433,12 +476,12 @@ class TenantRegistrationTest extends TestCase
         $this->assertDatabaseHas('clients', [
             'business_name' => 'Maju Rental Abadi',
             'subdomain' => 'majurental',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
         $this->assertDatabaseHas('client_registrations', [
             'subdomain' => 'majurental',
             'admin_email' => 'calonowner@rentalsetup.test',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
     }
 
