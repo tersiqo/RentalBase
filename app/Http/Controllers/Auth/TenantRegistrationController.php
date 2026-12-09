@@ -409,7 +409,7 @@ class TenantRegistrationController extends Controller
                     'address' => $request->address,
                     'avatar' => $logoPath,
                     'role' => 'admin_rental',
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                 ]);
 
                 $client = Client::create([
@@ -417,7 +417,7 @@ class TenantRegistrationController extends Controller
                     'description' => $request->description,
                     'logo' => $logoPath,
                     'subdomain' => $request->subdomain,
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'primary_admin_id' => $user->id,
                 ]);
 
@@ -434,7 +434,7 @@ class TenantRegistrationController extends Controller
                     'billing_cycle' => 'monthly',
                     'start_date' => now(),
                     'end_date' => now()->addMonth(),
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                 ]);
 
@@ -447,17 +447,16 @@ class TenantRegistrationController extends Controller
                     'admin_email' => $user->email,
                     'admin_phone' => $request->phone,
                     'admin_password' => $user->password,
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                 ]);
 
                 DB::commit();
 
-                if (class_exists(\App\Events\TenantRegistrationSubmitted::class)) {
-                    event(new \App\Events\TenantRegistrationSubmitted($reg));
-                }
+                // Pengajuan belum final sampai tema dan konfirmasi pembayaran selesai.
+                // Karena itu event notifikasi Owner sengaja tidak dikirim pada tahap ini.
 
-                return redirect()->route('login')->with('success', 'Pendaftaran berhasil diajukan. Silakan tunggu verifikasi dari Owner. Informasi persetujuan akan dikirimkan melalui email Anda.');
+                return redirect()->route('login')->with('success', 'Data awal pendaftaran tersimpan. Login kembali untuk melanjutkan tema dan konfirmasi pembayaran.');
 
             } catch (\Exception $e) {
                 DB::rollBack();
@@ -599,7 +598,7 @@ class TenantRegistrationController extends Controller
                 'description' => $request->description,
                 'logo' => $logoPath,
                 'subdomain' => $request->subdomain,
-                'status' => 'menunggu_verifikasi',
+                'status' => 'pending_setup',
             ];
 
             if ($user->client_id && ($existingClient = Client::find($user->client_id))) {
@@ -634,7 +633,7 @@ class TenantRegistrationController extends Controller
                     'billing_cycle' => 'monthly',
                     'start_date' => now(),
                     'end_date' => now()->addMonth(),
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                 ]
             );
@@ -649,7 +648,7 @@ class TenantRegistrationController extends Controller
                     'admin_name' => $request->owner_name,
                     'admin_phone' => $request->phone,
                     'admin_password' => $user->password,
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                     'rejection_reason' => null,
                 ]
