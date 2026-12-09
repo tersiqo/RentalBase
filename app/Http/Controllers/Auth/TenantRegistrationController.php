@@ -278,7 +278,17 @@ class TenantRegistrationController extends Controller
             $user = Auth::user();
 
             if ($user->status === 'aktif') {
-                return redirect()->route('admin.dashboard');
+                if ($user->role === 'admin_rental') {
+                    return redirect()->route('admin.dashboard');
+                }
+
+                if ($user->role === 'owner') {
+                    return redirect()->route('owner.dashboard');
+                }
+
+                // Customer aktif tidak boleh dilempar ke panel admin: tampilkan penjelasan
+                // bahwa pendaftaran toko memerlukan akun pengelola toko tersendiri.
+                return view('auth.tenant-register-blocked');
             }
 
             if ($user->status === 'menunggu_verifikasi') {
