@@ -4,6 +4,7 @@ namespace App\Livewire\Customer;
 
 use App\Models\Client;
 use App\Models\Product;
+use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Livewire\Component;
 
@@ -33,9 +34,7 @@ class CartPage extends Component
             ]));
         }
 
-        $this->client = Client::where('subdomain', $subdomain)
-            ->where('status', 'aktif')
-            ->firstOrFail();
+        $this->client = Client::where('subdomain', $subdomain)->firstOrFail();
 
         session()->put('active_client_id', $this->client->id);
         session()->put('active_client_subdomain', $this->client->subdomain);
@@ -288,6 +287,14 @@ class CartPage extends Component
 
     public function proceedToCheckout()
     {
+        $client = Client::findOrFail($this->client->id);
+
+        if (TenantAccessGuard::isLocked($client)) {
+            session()->flash('error', 'Toko sedang tidak beroperasi dan belum dapat menerima pesanan baru.');
+
+            return;
+        }
+
         $cart = session()->get('cart', []);
 
         if (empty($this->selectedItems)) {
@@ -324,6 +331,9 @@ class CartPage extends Component
 
     public function render()
     {
+        $this->client = Client::findOrFail($this->client->id);
+        $isTenantLocked = TenantAccessGuard::isLocked($this->client);
+
         $grandTotal = 0;
         $totalDeposit = 0;
         $selectedCount = 0;
@@ -351,6 +361,7 @@ class CartPage extends Component
             'grandTotal' => $grandTotal,
             'totalDeposit' => $totalDeposit,
             'selectedCount' => $selectedCount,
+            'isTenantLocked' => $isTenantLocked,
         ])->extends('layouts.customer', ['client' => $this->client])->section('content');
     }
 }

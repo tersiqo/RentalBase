@@ -93,6 +93,16 @@
         </div>
     @endif
 
+    @if($isTenantLocked)
+        <div role="alert" class="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+            <svg class="mt-0.5 h-5 w-5 shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            <div>
+                <p class="text-sm font-bold">Toko sedang tidak beroperasi</p>
+                <p class="mt-1 text-sm">Checkout sementara dinonaktifkan. Barang di keranjang tetap tersimpan dan bisa dipesan kembali saat toko beroperasi.</p>
+            </div>
+        </div>
+    @endif
+
     @if(empty($cart))
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
             <div class="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -253,9 +263,9 @@
                         </div>
                     </div>
 
-                    <button wire:click="proceedToCheckout" class="w-full bg-primary-600 text-white font-bold text-lg py-4 px-6 rounded-xl text-center transition-all flex items-center justify-center gap-2"
-                        x-bind:class="$wire.selectedItems.length > 0 ? 'hover:bg-primary-700 shadow-lg shadow-primary-500/30' : 'opacity-50 cursor-not-allowed shadow-none'"
-                        x-bind:disabled="$wire.selectedItems.length === 0">
+                    <button wire:click="proceedToCheckout" @disabled($isTenantLocked) class="w-full bg-primary-600 text-white font-bold text-lg py-4 px-6 rounded-xl text-center transition-all flex items-center justify-center gap-2"
+                        x-bind:class="{{ $isTenantLocked ? 'false' : '$wire.selectedItems.length > 0' }} ? 'hover:bg-primary-700 shadow-lg shadow-primary-500/30' : 'opacity-50 cursor-not-allowed shadow-none'"
+                        x-bind:disabled="{{ $isTenantLocked ? 'true' : 'false' }} || $wire.selectedItems.length === 0">
                         <span>Lanjut Pembayaran <span x-show="$wire.selectedItems.length > 0" x-text="'(' + $wire.selectedItems.length + ')'"></span></span>
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                     </button>
@@ -283,9 +293,9 @@
                         <div class="text-base font-bold text-primary-600 leading-none mt-0.5 transition-opacity duration-200" x-text="'Rp ' + formatRupiah(grandTotal)">Rp {{ number_format($grandTotal, 0, ',', '.') }}</div>
                     </div>
                 </div>
-                <button wire:click="proceedToCheckout" class="bg-primary-600 text-white font-bold py-2.5 px-6 rounded-xl transition-all"
-                    x-bind:class="$wire.selectedItems.length > 0 ? 'hover:bg-primary-700 shadow-md shadow-primary-500/30' : 'opacity-50 cursor-not-allowed shadow-none'"
-                    x-bind:disabled="$wire.selectedItems.length === 0">
+                <button wire:click="proceedToCheckout" @disabled($isTenantLocked) class="bg-primary-600 text-white font-bold py-2.5 px-6 rounded-xl transition-all"
+                    x-bind:class="{{ $isTenantLocked ? 'false' : '$wire.selectedItems.length > 0' }} ? 'hover:bg-primary-700 shadow-md shadow-primary-500/30' : 'opacity-50 cursor-not-allowed shadow-none'"
+                    x-bind:disabled="{{ $isTenantLocked ? 'true' : 'false' }} || $wire.selectedItems.length === 0">
                     <span>Checkout <span x-show="$wire.selectedItems.length > 0" x-text="'(' + $wire.selectedItems.length + ')'"></span></span>
                 </button>
             </div>
