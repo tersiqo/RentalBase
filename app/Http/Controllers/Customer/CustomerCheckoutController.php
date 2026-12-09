@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -476,7 +477,7 @@ class CustomerCheckoutController extends Controller
     {
         $client = Client::where('subdomain', $subdomain)->firstOrFail();
 
-        if (in_array($client->status, ['suspended', 'nonaktif'])) {
+        if (TenantAccessGuard::isLocked($client)) {
             abort(response()->view('errors.tenant-suspended', compact('client'), 503));
         }
 

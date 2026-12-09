@@ -183,6 +183,52 @@ class TenantRegistrationTest extends TestCase
         $response->assertSee('12AB34');
     }
 
+    public function test_logout_still_cleans_up_an_unfinished_new_registration(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Toko Belum Selesai',
+            'subdomain' => 'tokobelumselesai',
+            'status' => 'pending_setup',
+        ]);
+
+        $user = User::create([
+            'name' => 'draftlogout',
+            'email' => 'draft-logout@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'pending_setup',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'pending_setup',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Toko Belum Selesai',
+            'subdomain' => 'tokobelumselesai',
+            'plan_name' => 'starter',
+            'admin_name' => 'Draft Logout',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'pending_setup',
+            'payment_status' => 'gratis',
+        ]);
+
+        $this->actingAs($user)->post('/logout')->assertRedirect();
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('clients', ['id' => $client->id]);
+        $this->assertDatabaseMissing('subscriptions', ['id' => $subscription->id]);
+        $this->assertDatabaseMissing('client_registrations', ['id' => $registration->id]);
+    }
+
     public function test_setup_stage_does_not_enter_owner_verification_queue(): void
     {
         $this->withoutVite();
