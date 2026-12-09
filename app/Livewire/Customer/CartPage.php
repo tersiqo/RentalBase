@@ -60,16 +60,27 @@ class CartPage extends Component
     {
         $allCart = session()->get('cart', []);
 
-        $this->cart = collect($allCart)->filter(function ($item) {
+        $clientId = (int) $this->client->id;
+
+        $this->cart = collect($allCart)->map(function ($item) use ($clientId) {
+            $product = isset($item['product_id']) ? Product::find($item['product_id']) : null;
+
             if (isset($item['client_id'])) {
-                return (int) $item['client_id'] === (int) $this->client->id;
+                if ((int) $item['client_id'] !== $clientId) {
+                    return null;
+                }
+            } elseif (! $product || (int) $product->client_id !== $clientId) {
+                return null;
             }
-            if (isset($item['product_id'])) {
-                $prod = \App\Models\Product::find($item['product_id']);
-                return $prod && (int) $prod->client_id === (int) $this->client->id;
-            }
-            return false;
-        })->all();
+
+            $item['available_units'] = $product
+                && (int) $product->client_id === $clientId
+                && $product->status === 'aktif'
+                    ? $product->getAvailableUnitsForPeriod($item['start_date'] ?? null, $item['end_date'] ?? null)
+                    : 0;
+
+            return $item;
+        })->filter()->all();
 
         // Ensure selectedItems only contains valid hashes and is sequentially indexed
         $validHashes = array_keys($this->cart);
@@ -287,15 +298,16 @@ class CartPage extends Component
 
     public function proceedToCheckout()
     {
-        $client = Client::findOrFail($this->client->id);
+        $this->client = Client::findOrFail($this->client->id);
 
-        if (TenantAccessGuard::isLocked($client)) {
+        if (TenantAccessGuard::isLocked($this->client)) {
             session()->flash('error', 'Toko sedang tidak beroperasi dan belum dapat menerima pesanan baru.');
 
             return;
         }
 
-        $cart = session()->get('cart', []);
+        $this->loadCart();
+        $cart = $this->cart;
 
         if (empty($this->selectedItems)) {
             session()->flash('error', 'Pilih minimal satu item sebelum melanjutkan ke checkout.');
@@ -310,6 +322,21 @@ class CartPage extends Component
             session()->flash('error', 'Item yang dipilih tidak valid. Silakan pilih ulang.');
 
             return;
+        }
+
+        foreach ($selected as $hash) {
+            $item = $cart[$hash];
+            $quantity = (int) ($item['quantity'] ?? 0);
+            $available = (int) ($item['available_units'] ?? 0);
+
+            if ($quantity < 1 || $quantity > $available) {
+                session()->flash(
+                    'error',
+                    "Stok {$item['name']} untuk rentang tanggal ini berubah. Diminta {$quantity} unit, tersedia {$available}. Kurangi jumlah atau pilih tanggal lain."
+                );
+
+                return;
+            }
         }
 
         $periods = [];
@@ -333,6 +360,15 @@ class CartPage extends Component
     {
         $this->client = Client::findOrFail($this->client->id);
         $isTenantLocked = TenantAccessGuard::isLocked($this->client);
+        $unavailableItems = collect($this->cart)
+            ->filter(fn ($item) => (int) ($item['quantity'] ?? 0) > (int) ($item['available_units'] ?? 0))
+            ->values();
+        $hasUnavailableSelection = collect($this->selectedItems)->contains(function ($hash) {
+            $item = $this->cart[$hash] ?? null;
+
+            return $item && (int) ($item['quantity'] ?? 0) > (int) ($item['available_units'] ?? 0);
+        });
+        $checkoutUnavailable = $isTenantLocked || $hasUnavailableSelection;
 
         $grandTotal = 0;
         $totalDeposit = 0;
@@ -362,6 +398,8 @@ class CartPage extends Component
             'totalDeposit' => $totalDeposit,
             'selectedCount' => $selectedCount,
             'isTenantLocked' => $isTenantLocked,
+            'unavailableItems' => $unavailableItems,
+            'checkoutUnavailable' => $checkoutUnavailable,
         ])->extends('layouts.customer', ['client' => $this->client])->section('content');
     }
 }
