@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ClientRegistration;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\SubdomainNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -100,6 +101,9 @@ class OwnerTenantController extends Controller
     {
         $admin = $client->adminUser;
 
+        // Normalisasi dulu supaya aturan not_in & unique menilai bentuk lowercase.
+        SubdomainNormalizer::normalizeRequest($request);
+
         $request->validate([
             'business_name' => 'required|string|max:255',
             'subdomain'     => [
@@ -140,7 +144,7 @@ class OwnerTenantController extends Controller
         try {
             $clientData = [
                 'business_name' => $request->business_name,
-                'subdomain'     => strtolower($request->subdomain),
+                'subdomain'     => $request->subdomain,
                 'description'   => $request->description,
                 'theme_color'   => $request->theme_color ?: '#F97316',
             ];

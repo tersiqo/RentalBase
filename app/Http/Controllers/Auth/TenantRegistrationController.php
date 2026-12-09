@@ -10,6 +10,7 @@ use App\Models\Subscription;
 use App\Models\TenantProfile;
 use App\Models\User;
 use App\Services\SafeRedirectService;
+use App\Services\SubdomainNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -338,6 +339,9 @@ class TenantRegistrationController extends Controller
 
     public function register(Request $request)
     {
+        // Normalisasi dulu supaya aturan not_in & unique menilai bentuk lowercase.
+        SubdomainNormalizer::normalizeRequest($request);
+
         if ($request->filled('business_name')) {
             $request->validate([
                 'username' => 'required|string|max:255|unique:users,name|alpha_dash',
@@ -404,7 +408,7 @@ class TenantRegistrationController extends Controller
                     'business_name' => $request->business_name,
                     'description' => $request->description,
                     'logo' => $logoPath,
-                    'subdomain' => strtolower($request->subdomain),
+                    'subdomain' => $request->subdomain,
                     'status' => 'menunggu_verifikasi',
                     'primary_admin_id' => $user->id,
                 ]);
@@ -429,7 +433,7 @@ class TenantRegistrationController extends Controller
                 $reg = ClientRegistration::create([
                     'business_name' => $request->business_name,
                     'description' => $request->description,
-                    'subdomain' => strtolower($request->subdomain),
+                    'subdomain' => $request->subdomain,
                     'plan_name' => $request->plan_name,
                     'admin_name' => $ownerName,
                     'admin_email' => $user->email,
@@ -507,6 +511,9 @@ class TenantRegistrationController extends Controller
         $user = Auth::user();
         $accountData = $request->session()->get('tenant_registration.account');
 
+        // Normalisasi dulu supaya aturan not_in & unique menilai bentuk lowercase.
+        SubdomainNormalizer::normalizeRequest($request);
+
         if (! $user && ! $accountData) {
             return redirect()->route('login');
         }
@@ -583,7 +590,7 @@ class TenantRegistrationController extends Controller
                 'business_name' => $request->business_name,
                 'description' => $request->description,
                 'logo' => $logoPath,
-                'subdomain' => strtolower($request->subdomain),
+                'subdomain' => $request->subdomain,
                 'status' => 'menunggu_verifikasi',
             ];
 
@@ -629,7 +636,7 @@ class TenantRegistrationController extends Controller
                 [
                     'business_name' => $request->business_name,
                     'description' => $request->description,
-                    'subdomain' => strtolower($request->subdomain),
+                    'subdomain' => $request->subdomain,
                     'plan_name' => $request->plan_name,
                     'admin_name' => $request->owner_name,
                     'admin_phone' => $request->phone,
