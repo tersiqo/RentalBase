@@ -318,10 +318,11 @@ class ProductCatalog extends Component
         }
 
         if ($this->search) {
-            $productsQuery->where(function($query) {
-                $query->where('name', 'ilike', '%' . $this->search . '%')
-                      ->orWhereHas('category', function($q) {
-                          $q->where('name', 'ilike', '%' . $this->search . '%');
+            $likeOperator = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $productsQuery->where(function($query) use ($likeOperator) {
+                $query->where('name', $likeOperator, '%' . $this->search . '%')
+                      ->orWhereHas('category', function($q) use ($likeOperator) {
+                          $q->where('name', $likeOperator, '%' . $this->search . '%');
                       });
             });
         }
