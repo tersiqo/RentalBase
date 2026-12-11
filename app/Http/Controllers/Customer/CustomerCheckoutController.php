@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\CartService;
 use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class CustomerCheckoutController extends Controller
         $client = $this->resolveClient($subdomain);
         $client->loadMissing(['tenantProfile', 'primaryAdmin']);
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
 
         // Filter item keranjang khusus milik tenant ini
         $cart = collect($cart)->filter(function ($item) use ($client) {
@@ -150,7 +151,7 @@ class CustomerCheckoutController extends Controller
 
         $hash = md5($product->id.$start->format('Y-m-d').$end->format('Y-m-d'));
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
 
         $durationDays = max(1, (int) $start->diffInDays($end));
 
@@ -169,7 +170,7 @@ class CustomerCheckoutController extends Controller
             'subtotal' => $product->rental_price_per_day * $durationDays,
         ];
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         session()->put('checkout_items', [$hash]);
 
         return redirect()->route('customer.checkout', ['subdomain' => $subdomain]);
@@ -267,7 +268,7 @@ class CustomerCheckoutController extends Controller
             }
         }
 
-        $rawCart = session()->get('cart', []);
+        $rawCart = CartService::getCart();
         $cart = collect($rawCart)->filter(function ($item) use ($client) {
             if (isset($item['client_id'])) {
                 return (int) $item['client_id'] === (int) $client->id;
@@ -462,11 +463,11 @@ class CustomerCheckoutController extends Controller
         }
 
         // Remove processed items from cart
-        $globalCart = session()->get('cart', []);
+        $globalCart = CartService::getCart();
         foreach ($selectedHashes as $hash) {
             unset($globalCart[$hash]);
         }
-        session()->put('cart', $globalCart);
+        CartService::putCart($globalCart);
         session()->forget('checkout_items');
 
         return redirect()->route('customer.orders.show', $order->id)

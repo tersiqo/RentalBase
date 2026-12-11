@@ -4,6 +4,7 @@ namespace App\Livewire\Customer;
 
 use Livewire\Component;
 use App\Models\Product;
+use App\Services\CartService;
 use Carbon\Carbon;
 
 class AddToCartModal extends Component
@@ -54,7 +55,7 @@ class AddToCartModal extends Component
             $maxUnits = $this->product->getAvailableUnitsForPeriod($start, $end);
             $this->availableUnits = $maxUnits;
 
-            $cart = session()->get('cart', []);
+            $cart = CartService::getCart();
             $hash = md5($this->product->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
             $existingQty = isset($cart[$hash]) ? (int) $cart[$hash]['quantity'] : 0;
 
@@ -91,7 +92,7 @@ class AddToCartModal extends Component
                 ];
             }
             
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
             
             // Beri tahu halaman untuk memperbarui icon keranjang (nanti)
             $this->dispatch('cart-updated');
@@ -135,7 +136,7 @@ class AddToCartModal extends Component
             $maxUnits = $this->product->getAvailableUnitsForPeriod($start, $end);
             $this->availableUnits = $maxUnits;
 
-            $cart = session()->get('cart', []);
+            $cart = CartService::getCart();
             $hash = md5($this->product->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
 
             if ($maxUnits < 1) {
@@ -166,7 +167,7 @@ class AddToCartModal extends Component
                 'subtotal' => $subtotal,
             ];
             
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
             session()->put('checkout_items', [$hash]);
             $this->dispatch('cart-updated');
             

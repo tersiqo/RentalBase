@@ -184,8 +184,11 @@
                         <!-- Items -->
                         <div class="divide-y divide-gray-100">
                             @foreach($items as $item)
-                                @php $hash = $item['hash']; @endphp
-                                <div wire:key="cart-item-{{ $hash }}" x-data="{ visible: true }" x-show="visible" x-transition.opacity.duration.300ms class="p-4 sm:p-6 transition-all hover:bg-gray-50/50 relative flex gap-3 sm:gap-4">
+                                @php
+                                    $hash = $item['hash'];
+                                    $isItemUnavailable = (int) ($item['available_units'] ?? 0) < 1 || (int) ($item['quantity'] ?? 1) > (int) ($item['available_units'] ?? 0);
+                                @endphp
+                                <div wire:key="cart-item-{{ $hash }}" x-data="{ visible: true }" x-show="visible" x-transition.opacity.duration.300ms class="p-4 sm:p-6 transition-all relative flex gap-3 sm:gap-4 {{ $isItemUnavailable ? 'bg-red-50/40 opacity-85' : 'hover:bg-gray-50/50' }}">
                                     
                                     <!-- Checkbox -->
                                     <div class="flex items-start pt-2 sm:pt-4">
@@ -206,7 +209,7 @@
                                         </button>
 
                                         <!-- Image -->
-                                        <div class="w-full sm:w-28 h-28 bg-gray-50 rounded-xl overflow-hidden flex-shrink-0 border border-gray-200">
+                                        <div class="w-full sm:w-28 h-28 bg-gray-50 rounded-xl overflow-hidden flex-shrink-0 border border-gray-200 {{ $isItemUnavailable ? 'grayscale' : '' }}">
                                             <img src="{{ $item['main_image'] ? storage_url($item['main_image']) : 'https://placehold.co/400x300/e2e8f0/475569?text=Image' }}" 
                                                  alt="{{ $item['name'] }}" 
                                                  loading="lazy" 
@@ -216,7 +219,15 @@
                                         <!-- Details -->
                                         <div class="flex-grow flex flex-col justify-between">
                                             <div class="pr-8">
-                                                <h3 class="text-lg font-bold text-gray-900 mb-1 leading-tight"><a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $item['product_id']]) }}" wire:navigate class="hover:text-primary-600">{{ $item['name'] }}</a></h3>
+                                                <div class="flex items-center flex-wrap gap-2 mb-1">
+                                                    <h3 class="text-lg font-bold text-gray-900 leading-tight"><a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $item['product_id']]) }}" wire:navigate class="hover:text-primary-600">{{ $item['name'] }}</a></h3>
+                                                    @if($isItemUnavailable)
+                                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-700 border border-red-200">
+                                                            <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+                                                            Stok Tidak Tersedia pada Tanggal Tersebut
+                                                        </span>
+                                                    @endif
+                                                </div>
                                                 <div class="text-sm text-gray-500 mb-3 flex items-center justify-between flex-wrap gap-2">
                                                     <span>Biaya per hari: Rp {{ number_format($item['price'], 0, ',', '.') }}</span>
                                                     <button type="button" wire:click="openEditDateModal('{{ $hash }}')" class="inline-flex items-center gap-1.5 text-xs font-bold text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200/60 px-2.5 py-1 rounded-lg transition-colors cursor-pointer">

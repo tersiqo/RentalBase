@@ -4,6 +4,7 @@ namespace App\Livewire\Customer;
 
 use App\Models\Client;
 use App\Models\Product;
+use App\Services\CartService;
 use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Livewire\Component;
@@ -58,7 +59,7 @@ class CartPage extends Component
 
     public function loadCart()
     {
-        $allCart = session()->get('cart', []);
+        $allCart = CartService::getCart();
 
         $clientId = (int) $this->client->id;
 
@@ -124,10 +125,10 @@ class CartPage extends Component
 
     public function removeItem($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             unset($cart[$hash]);
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
 
         $this->loadCart();
@@ -136,12 +137,12 @@ class CartPage extends Component
 
     public function updateQuantity($hash, $newQuantity)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             $quantity = max(1, (int) $newQuantity);
             $cart[$hash]['quantity'] = $quantity;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $quantity;
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -149,11 +150,11 @@ class CartPage extends Component
 
     public function incrementQuantity($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             $cart[$hash]['quantity']++;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $cart[$hash]['quantity'];
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -161,11 +162,11 @@ class CartPage extends Component
 
     public function decrementQuantity($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash]) && $cart[$hash]['quantity'] > 1) {
             $cart[$hash]['quantity']--;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $cart[$hash]['quantity'];
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -173,7 +174,7 @@ class CartPage extends Component
 
     public function openEditDateModal($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (! isset($cart[$hash])) {
             return;
         }
@@ -227,7 +228,7 @@ class CartPage extends Component
             return;
         }
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (! isset($cart[$this->editingHash])) {
             $this->closeEditDateModal();
             return;
@@ -289,7 +290,7 @@ class CartPage extends Component
             )));
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->loadCart();
         $this->dispatch('cart-updated');
         $this->closeEditDateModal();
