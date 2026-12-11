@@ -88,17 +88,19 @@
         identityNumber: (savedDraft && savedDraft.identityNumber !== undefined && savedDraft.identityNumber !== null && savedDraft.identityNumber !== '') ? savedDraft.identityNumber : {{ json_encode($defaultIdentityNumber) }},
         identityAddress: (savedDraft && savedDraft.identityAddress !== undefined && savedDraft.identityAddress !== null && savedDraft.identityAddress !== '') ? savedDraft.identityAddress : {{ json_encode($defaultIdentityAddress) }},
         patokan: (savedDraft && savedDraft.patokan !== undefined && savedDraft.patokan !== null) ? savedDraft.patokan : '',
-        useExistingIdentity: {{ $hasExistingIdentity ? 'true' : 'false' }},
-        isDraftRestored: Boolean(savedDraft && (savedDraft.currentStep > 1 || savedDraft.whatsapp || savedDraft.identityNumber || savedDraft.addressText || savedDraft.patokan)),
+        useExistingIdentity: (savedDraft && savedDraft.useExistingIdentity !== undefined) ? Boolean(savedDraft.useExistingIdentity && {{ $hasExistingIdentity ? 'true' : 'false' }}) : {{ $hasExistingIdentity ? 'true' : 'false' }},
+        isDraftRestored: Boolean((savedDraft && (savedDraft.currentStep > 1 || savedDraft.whatsapp || savedDraft.identityNumber || savedDraft.addressText || savedDraft.patokan)) || {{ (!empty($tempKtpUrl) || !empty($tempSelfieUrl)) ? 'true' : 'false' }}),
         agree: false,
-        pdpAgreed: {{ old('pdp_agreement') ? 'true' : 'false' }},
+        pdpAgreed: (savedDraft && savedDraft.pdpAgreed !== undefined) ? Boolean(savedDraft.pdpAgreed) : {{ old('pdp_agreement') ? 'true' : 'false' }},
         stepErrors: [],
         isSubmitting: false,
 
-        ktpPreview: null,
+        ktpPreview: {{ json_encode($tempKtpUrl ?? null) }},
         ktpError: '',
-        selfiePreview: null,
+        selfiePreview: {{ json_encode($tempSelfieUrl ?? null) }},
         selfieError: '',
+        tempUploadUrl: {{ json_encode(route('customer.checkout.temp-identity.upload', ['subdomain' => $client->subdomain])) }},
+        tempRemoveBaseUrl: {{ json_encode(url('/client/' . $client->subdomain . '/checkout/temp-identity')) }},
 
         init() {
             // Evaluasi ketersediaan unit item di keranjang
@@ -127,7 +129,8 @@
             const fieldsToWatch = [
                 'currentStep', 'ship', 'addressText', 'whatsapp', 
                 'fullName', 'identityNumber', 'identityAddress', 
-                'rentalTime', 'periodStart', 'periodEnd', 'saveToProfile', 'patokan', 'isNowMode'
+                'rentalTime', 'periodStart', 'periodEnd', 'saveToProfile', 'patokan', 'isNowMode',
+                'useExistingIdentity', 'pdpAgreed'
             ];
             fieldsToWatch.forEach(field => {
                 this.$watch(field, () => this.saveDraft());
@@ -166,6 +169,8 @@
                     periodStart: this.periodStart,
                     periodEnd: this.periodEnd,
                     saveToProfile: this.saveToProfile,
+                    useExistingIdentity: this.useExistingIdentity,
+                    pdpAgreed: this.pdpAgreed,
                     timestamp: Date.now(),
                 };
                 sessionStorage.setItem(this.storageKey, JSON.stringify(draft));
@@ -389,7 +394,7 @@
         item.quantity = Math.min(max, Math.max(1, item.quantity + delta));
     },
 
-    handleFileUpload(event, type) {
+        async handleFileUpload(event, type) {
         const file = event.target.files[0];
         if (!file) return;
 
@@ -418,9 +423,36 @@
             this.stepErrors = [];
         };
         reader.readAsDataURL(file);
+
+        // Simpan file ke temporary session storage server agar tidak hilang jika halaman di-refresh atau gagal validasi
+        try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const formData = new FormData();
+            formData.append('type', type);
+            formData.append('file', file);
+
+            const res = await fetch(this.tempUploadUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: formData,
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.preview_url) {
+                    if (type === 'ktp') this.ktpPreview = data.preview_url;
+                    if (type === 'selfie') this.selfiePreview = data.preview_url;
+                }
+            }
+        } catch (err) {
+            // Tetap izinkan pengiriman normal form jika upload sementara gagal
+        }
     },
 
-    removeFile(type) {
+    async removeFile(type) {
         if (type === 'ktp') {
             this.ktpPreview = null;
             const input = document.getElementById('identity_document_image');
@@ -430,6 +462,18 @@
             const input = document.getElementById('face_image');
             if (input) input.value = '';
         }
+
+        try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            await fetch(`${this.tempRemoveBaseUrl}/${type}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+        } catch (err) {}
     },
 
     validateStep(step) {
@@ -546,7 +590,7 @@
         }
 
         this.isSubmitting = true;
-        this.clearDraft();
+        this.saveDraft();
     }
 } })()">
 
@@ -589,7 +633,7 @@
                 <svg class="w-5 h-5 text-primary-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <span>Draf formulir Anda dipulihkan otomatis ke <b>Langkah <span x-text="currentStep"></span></b>. Seluruh data teks yang Anda ketik tetap terjaga.</span>
+                <span>Draf formulir Anda dipulihkan otomatis ke <b>Langkah <span x-text="currentStep"></span></b>. Data inputan dan foto identitas sementara tetap terjaga.</span>
             </div>
             <button type="button" @click="resetDraft()" class="text-primary-700 hover:text-primary-950 font-bold underline cursor-pointer ml-3 shrink-0 text-xs">
                 Ulangi dari Awal
