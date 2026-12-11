@@ -225,11 +225,34 @@ class DamageCaseController extends Controller
 
         $order = Order::where('id', $request->order_id)
             ->where('client_id', $client->id)
+            ->with(['orderItems.orderItemUnits'])
             ->firstOrFail();
 
         $unit = EquipmentUnit::where('id', $request->equipment_unit_id)
             ->where('client_id', $client->id)
             ->firstOrFail();
+
+        // Validasi bahwa unit fisik yang dipilih benar-benar teralokasi / sesuai dengan produk pada pesanan
+        $allocatedUnitIds = $order->orderItems
+            ->flatMap(fn ($item) => $item->orderItemUnits->pluck('equipment_unit_id'))
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($allocatedUnitIds->isNotEmpty()) {
+            if (! $allocatedUnitIds->contains($unit->id)) {
+                return back()->withInput()->withErrors([
+                    'equipment_unit_id' => 'Unit fisik yang dipilih tidak teralokasi pada pesanan ini. Silakan pilih unit yang sesuai dengan pesanan.',
+                ]);
+            }
+        } else {
+            $orderProductIds = $order->orderItems->pluck('product_id')->filter()->unique()->values();
+            if ($orderProductIds->isNotEmpty() && ! $orderProductIds->contains($unit->product_id)) {
+                return back()->withInput()->withErrors([
+                    'equipment_unit_id' => 'Unit fisik yang dipilih tidak sesuai dengan produk pada pesanan ini.',
+                ]);
+            }
+        }
 
         // Unggah foto-foto bukti jika ada
         $photoPaths = [];
