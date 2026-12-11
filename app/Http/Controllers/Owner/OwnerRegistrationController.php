@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Owner;
 use App\Http\Controllers\Controller;
 use App\Mail\TenantApproved;
 use App\Mail\TenantRejected;
+use App\Models\ActivityLog;
 use App\Models\Client;
 use App\Models\ClientRegistration;
 use App\Models\Subscription;
@@ -35,26 +36,26 @@ class OwnerRegistrationController extends Controller
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('business_name', 'like', "%{$search}%")
-                  ->orWhere('subdomain', 'like', "%{$search}%")
-                  ->orWhere('admin_name', 'like', "%{$search}%")
-                  ->orWhere('admin_email', 'like', "%{$search}%")
-                  ->orWhere('admin_phone', 'like', "%{$search}%");
+                    ->orWhere('subdomain', 'like', "%{$search}%")
+                    ->orWhere('admin_name', 'like', "%{$search}%")
+                    ->orWhere('admin_email', 'like', "%{$search}%")
+                    ->orWhere('admin_phone', 'like', "%{$search}%");
             });
         }
 
         $sortable = [
             'business_name' => 'business_name',
-            'admin_name'    => 'admin_name',
-            'admin_phone'   => 'admin_phone',
-            'plan_name'     => 'plan_name',
-            'status'        => 'status',
-            'created_at'    => 'created_at',
+            'admin_name' => 'admin_name',
+            'admin_phone' => 'admin_phone',
+            'plan_name' => 'plan_name',
+            'status' => 'status',
+            'created_at' => 'created_at',
         ];
 
         $sort = $request->query('sort', 'created_at');
         $direction = strtolower($request->query('direction', 'desc')) === 'asc' ? 'asc' : 'desc';
 
-        if (!array_key_exists($sort, $sortable)) {
+        if (! array_key_exists($sort, $sortable)) {
             $sort = 'created_at';
             $direction = 'desc';
         }
@@ -66,10 +67,10 @@ class OwnerRegistrationController extends Controller
 
         // Hitung total berdasarkan status untuk tab badge
         $counts = [
-            'total'    => ClientRegistration::whereIn('status', $reviewableStatuses)->count(),
+            'total' => ClientRegistration::whereIn('status', $reviewableStatuses)->count(),
             'menunggu' => ClientRegistration::where('status', 'menunggu_verifikasi')->count(),
             'disetujui' => ClientRegistration::where('status', 'disetujui')->count(),
-            'ditolak'  => ClientRegistration::where('status', 'ditolak')->count(),
+            'ditolak' => ClientRegistration::where('status', 'ditolak')->count(),
         ];
 
         return view('owner.registrations.index', compact(
@@ -135,6 +136,21 @@ class OwnerRegistrationController extends Controller
                     'end_date' => $now->copy()->addMonth()->toDateString(),
                 ]);
             }
+
+            ActivityLog::create([
+                'client_id' => $client?->id,
+                'user_id' => auth()->id(),
+                'action' => 'registration_approved',
+                'module' => 'registrations',
+                'description' => sprintf(
+                    "Pendaftaran tenant '%s' (%s) diverifikasi dan diaktifkan oleh %s.",
+                    $reg->business_name,
+                    $reg->subdomain,
+                    auth()->user()?->name ?? 'Owner Platform'
+                ),
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+            ]);
         });
 
         // Kirim email pemberitahuan di luar transaksi database
@@ -146,11 +162,11 @@ class OwnerRegistrationController extends Controller
             );
         } catch (\Throwable $e) {
             $emailSent = false;
-            Log::error("Gagal mengirim email persetujuan pendaftaran tenant [ID: {$reg->id}, Email: {$reg->admin_email}]: " . $e->getMessage(), [
+            Log::error("Gagal mengirim email persetujuan pendaftaran tenant [ID: {$reg->id}, Email: {$reg->admin_email}]: ".$e->getMessage(), [
                 'registration_id' => $reg->id,
-                'business_name'   => $reg->business_name,
-                'email'           => $reg->admin_email,
-                'exception'       => $e,
+                'business_name' => $reg->business_name,
+                'email' => $reg->admin_email,
+                'exception' => $e,
             ]);
         }
 
@@ -183,7 +199,7 @@ class OwnerRegistrationController extends Controller
 
         $reason = $request->input('rejection_reason');
 
-        DB::transaction(function () use ($reg, $reason) {
+        DB::transaction(function () use ($reg, $reason, $request) {
             $reg->update([
                 'status' => 'ditolak',
                 'payment_status' => 'ditolak',
@@ -207,6 +223,22 @@ class OwnerRegistrationController extends Controller
                     'payment_status' => 'ditolak',
                 ]);
             }
+
+            ActivityLog::create([
+                'client_id' => $clientId,
+                'user_id' => auth()->id(),
+                'action' => 'registration_rejected',
+                'module' => 'registrations',
+                'description' => sprintf(
+                    "Pendaftaran tenant '%s' (%s) ditolak oleh %s. Alasan: %s",
+                    $reg->business_name,
+                    $reg->subdomain,
+                    auth()->user()?->name ?? 'Owner Platform',
+                    $reason
+                ),
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
         });
 
         // Kirim email pemberitahuan penolakan di luar transaksi database
@@ -217,11 +249,11 @@ class OwnerRegistrationController extends Controller
             );
         } catch (\Throwable $e) {
             $emailSent = false;
-            Log::error("Gagal mengirim email penolakan pendaftaran tenant [ID: {$reg->id}, Email: {$reg->admin_email}]: " . $e->getMessage(), [
+            Log::error("Gagal mengirim email penolakan pendaftaran tenant [ID: {$reg->id}, Email: {$reg->admin_email}]: ".$e->getMessage(), [
                 'registration_id' => $reg->id,
-                'business_name'   => $reg->business_name,
-                'email'           => $reg->admin_email,
-                'exception'       => $e,
+                'business_name' => $reg->business_name,
+                'email' => $reg->admin_email,
+                'exception' => $e,
             ]);
         }
 

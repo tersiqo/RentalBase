@@ -15,8 +15,11 @@ class OwnerTenantTest extends TestCase
     use RefreshDatabase;
 
     private User $owner;
+
     private User $adminRental;
+
     private User $customer;
+
     private Client $client;
 
     protected function setUp(): void
@@ -363,5 +366,60 @@ class OwnerTenantTest extends TestCase
 
         $response->assertSessionHasErrors(['plan_name']);
     }
-}
 
+    public function test_owner_can_update_subscription_with_custom_manual_quotas(): void
+    {
+        $payload = [
+            'plan_name' => 'business',
+            'end_date' => Carbon::now()->addMonths(3)->format('Y-m-d'),
+            'billing_cycle' => 'monthly',
+            'max_products' => 120,
+            'max_users' => 7,
+        ];
+
+        $response = $this->actingAs($this->owner)->put("/owner/tenants/{$this->client->id}/subscription", $payload);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('subscriptions', [
+            'client_id' => $this->client->id,
+            'plan_name' => 'business',
+            'max_products' => 120,
+            'max_users' => 7,
+        ]);
+    }
+
+    public function test_updating_tenant_status_synchronizes_subscription_status(): void
+    {
+        // Suspend tenant -> active subscription becomes nonaktif
+        $response = $this->actingAs($this->owner)->post("/owner/tenants/{$this->client->id}/status", [
+            'status' => 'suspended',
+        ]);
+        $response->assertRedirect();
+
+        $this->assertDatabaseHas('subscriptions', [
+            'client_id' => $this->client->id,
+            'status' => 'nonaktif',
+        ]);
+
+        // Reactivate tenant -> nonaktif subscription with future end_date becomes aktif again
+        $reactivate = $this->actingAs($this->owner)->post("/owner/tenants/{$this->client->id}/status", [
+            'status' => 'aktif',
+        ]);
+        $reactivate->assertRedirect();
+
+        $this->assertDatabaseHas('subscriptions', [
+            'client_id' => $this->client->id,
+            'status' => 'aktif',
+        ]);
+    }
+
+    public function test_owner_subscriptions_page_tenant_link_includes_status_all(): void
+    {
+        $response = $this->actingAs($this->owner)->get(route('owner.subscriptions.index'));
+
+        $response->assertStatus(200);
+        $response->assertSee('status=all', false);
+    }
+}
