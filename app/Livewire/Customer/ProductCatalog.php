@@ -61,7 +61,18 @@ class ProductCatalog extends Component
     }
 
     public function updatedSearch() { $this->resetPage(); }
-    public function updatedSelectedCategory() { $this->resetPage(); }
+
+    public function updatedSelectedCategory()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
+
+    public function clearSearch()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
     public function updatedAvailableOnly() { $this->resetPage(); }
     public function updatedMinPrice() { $this->resetPage(); }
     public function updatedMaxPrice() { $this->resetPage(); }

@@ -28,10 +28,17 @@
                 
                 <!-- Search Component -->
                 <div class="bg-white border border-gray-100 rounded-2xl shadow-sm focus-within:border-primary-500 focus-within:shadow-md p-2 flex items-center max-w-[680px] transition-all duration-300 animate-fade-in-up" style="animation-delay: 300ms;">
-                    <div class="flex items-center px-3.5 py-1.5 flex-1 min-w-0">
+                    <div class="flex items-center px-3.5 py-1.5 flex-1 min-w-0 gap-2">
                         <input id="q" wire:model.live.debounce.300ms="search" placeholder="Cari perlengkapan..." class="border-0 bg-transparent outline-none w-full font-medium text-[15px] p-0 focus:ring-0 placeholder-gray-400">
+                        @if(filled($search))
+                            <button type="button" wire:click="clearSearch" aria-label="Hapus pencarian" title="Hapus pencarian" class="p-1 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer flex-none">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        @endif
                     </div>
-                    <button class="inline-flex items-center justify-center gap-2 rounded-xl font-bold px-6 py-2.5 bg-primary-500 text-white tenant-shadow-sm hover:bg-primary-600 active:scale-95 transition flex-none ml-1 cursor-pointer" onclick="document.getElementById('katalog').scrollIntoView()">Cari</button>
+                    <button type="button" class="inline-flex items-center justify-center gap-2 rounded-xl font-bold px-6 py-2.5 bg-primary-500 text-white tenant-shadow-sm hover:bg-primary-600 active:scale-95 transition flex-none ml-1 cursor-pointer" onclick="document.getElementById('katalog').scrollIntoView()">Cari</button>
                 </div>
 
                 <div class="flex flex-wrap gap-2 mt-4 items-center text-[13px] animate-fade-in-up" style="animation-delay: 380ms;">
