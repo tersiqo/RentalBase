@@ -25,6 +25,9 @@ use Illuminate\Validation\Rule;
 
 class CustomerCheckoutController extends Controller
 {
+    public const OPERATING_OPEN_TIME = '08:00';
+    public const OPERATING_CLOSE_TIME = '21:00';
+
     public function create(Request $request, string $subdomain)
     {
         if (Auth::check() && Auth::user()?->role !== 'customer') {
@@ -256,6 +259,15 @@ class CustomerCheckoutController extends Controller
             'terms.accepted' => 'Anda harus menyetujui ketentuan dan jaminan sewa.',
             'pdp_agreement.accepted' => 'Anda harus menyetujui pemrosesan data identitas sesuai ketentuan UU Perlindungan Data Pribadi (UU PDP).',
         ]);
+
+        if ($request->filled('rental_time')) {
+            $timeValue = (string) $request->input('rental_time');
+            if ($timeValue < self::OPERATING_OPEN_TIME || $timeValue > self::OPERATING_CLOSE_TIME) {
+                return back()->withErrors([
+                    'rental_time' => 'Jam pengambilan/pengiriman harus berada dalam jam operasional toko (' . self::OPERATING_OPEN_TIME . ' - ' . self::OPERATING_CLOSE_TIME . ' WIB).',
+                ])->withInput();
+            }
+        }
 
         $startDay = Carbon::parse($request->start_date)->startOfDay();
         if ($startDay->isToday() && $request->filled('rental_time')) {
