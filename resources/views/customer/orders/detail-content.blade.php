@@ -881,7 +881,46 @@
                         <form action="{{ route('customer.orders.payment', $order->id) }}" 
                               method="POST" 
                               enctype="multipart/form-data" 
-                              x-data="{ submitting: false }"
+                              x-data="{
+                                  submitting: false,
+                                  previewUrl: null,
+                                  fileName: '',
+                                  isPdf: false,
+                                  fileError: '',
+                                  onFileChange(event) {
+                                      const file = event.target.files[0];
+                                      if (!file) return;
+                                      const allowed = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
+                                      if (!allowed.includes(file.type)) {
+                                          this.fileError = 'Format file harus JPG, PNG, atau PDF.';
+                                          this.clearFile();
+                                          return;
+                                      }
+                                      if (file.size > 2 * 1024 * 1024) {
+                                          this.fileError = 'Ukuran file maksimal 2MB.';
+                                          this.clearFile();
+                                          return;
+                                      }
+                                      this.fileError = '';
+                                      this.fileName = file.name;
+                                      this.isPdf = file.type === 'application/pdf';
+                                      if (this.isPdf) {
+                                          this.previewUrl = null;
+                                      } else {
+                                          const reader = new FileReader();
+                                          reader.onload = (e) => { this.previewUrl = e.target.result; };
+                                          reader.readAsDataURL(file);
+                                      }
+                                  },
+                                  clearFile() {
+                                      this.previewUrl = null;
+                                      this.fileName = '';
+                                      this.isPdf = false;
+                                      if (this.$refs.paymentProofInput) {
+                                          this.$refs.paymentProofInput.value = '';
+                                      }
+                                  }
+                              }"
                               @submit="submitting = true"
                               class="pt-3 border-t border-gray-100">
                             @csrf
@@ -893,11 +932,51 @@
                                     Tujuan: <strong class="text-primary-600" x-text="ptab === 'qris' ? 'QRIS Toko' : 'Transfer Bank'"></strong>
                                 </span>
                             </div>
-                            <input type="file" name="payment_proof" accept="image/jpeg,image/png,image/jpg,application/pdf" required class="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-500 file:text-white hover:file:bg-primary-600 cursor-pointer mb-2.5">
+
+                            <input x-ref="paymentProofInput"
+                                   id="payment_proof_input_{{ $order->id }}"
+                                   type="file"
+                                   name="payment_proof"
+                                   accept="image/jpeg,image/png,image/jpg,application/pdf"
+                                   @change="onFileChange($event)"
+                                   required
+                                   class="sr-only">
+
+                            <div x-show="!previewUrl && !isPdf" class="border border-dashed border-gray-300 rounded-xl p-3 text-center bg-gray-50/70 mb-2.5">
+                                <svg class="mx-auto h-7 w-7 text-gray-400 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                </svg>
+                                <label for="payment_proof_input_{{ $order->id }}" class="cursor-pointer inline-flex items-center gap-1.5 bg-white border border-gray-200 hover:border-primary-500 text-xs font-bold text-gray-700 px-3 py-1.5 rounded-lg shadow-2xs transition">
+                                    Pilih File Bukti Transfer
+                                </label>
+                                <p class="text-[10px] text-gray-400 mt-1">JPG, PNG, atau PDF (Maks. 2MB)</p>
+                            </div>
+
+                            <div x-show="previewUrl || isPdf" x-cloak class="border border-gray-200 rounded-xl p-2.5 bg-gray-50 mb-2.5 space-y-2">
+                                <template x-if="previewUrl">
+                                    <img :src="previewUrl" alt="Preview Bukti Transfer" class="w-full max-h-48 object-contain rounded-lg bg-white border border-gray-200">
+                                </template>
+                                <template x-if="isPdf">
+                                    <div class="flex items-center gap-2 p-2.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-gray-700">
+                                        <svg class="w-5 h-5 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                                        <span class="truncate" x-text="fileName"></span>
+                                    </div>
+                                </template>
+                                <div class="flex items-center justify-between gap-2 text-[11px]">
+                                    <span class="text-gray-600 font-medium truncate" x-text="fileName"></span>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <label for="payment_proof_input_{{ $order->id }}" class="cursor-pointer px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold transition">Ganti</label>
+                                        <button type="button" @click="clearFile()" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold transition cursor-pointer">Hapus</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p x-show="fileError" x-cloak x-text="fileError" class="text-xs text-red-600 font-semibold mb-2"></p>
+
                             <button type="submit" 
                                     :disabled="submitting"
                                     :class="submitting ? 'opacity-70 cursor-not-allowed' : ''"
-                                    class="w-full py-2.5 bg-primary-500 hover:bg-primary-600 text-white font-bold rounded-xl text-xs sm:text-sm transition shadow-sm flex items-center justify-center gap-1.5">
+                                    class="w-full py-2.5 bg-primary-500 hover:bg-primary-600 text-white font-bold rounded-xl text-xs sm:text-sm transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                                 <span x-text="submitting ? 'Mengirim Bukti...' : 'Kirim Bukti Pembayaran'"></span>
                             </button>

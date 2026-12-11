@@ -311,13 +311,85 @@
             <form action="{{ route('customer.orders.pay-late-fee', $order->id) }}" 
                   method="POST" 
                   enctype="multipart/form-data"
-                  x-data="{ submitting: false }"
+                  x-data="{
+                      submitting: false,
+                      previewUrl: null,
+                      fileName: '',
+                      isPdf: false,
+                      fileError: '',
+                      onFileChange(event) {
+                          const file = event.target.files[0];
+                          if (!file) return;
+                          const allowed = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
+                          if (!allowed.includes(file.type)) {
+                              this.fileError = 'Format file harus JPG, PNG, atau PDF.';
+                              this.clearFile();
+                              return;
+                          }
+                          if (file.size > 2 * 1024 * 1024) {
+                              this.fileError = 'Ukuran file maksimal 2MB.';
+                              this.clearFile();
+                              return;
+                          }
+                          this.fileError = '';
+                          this.fileName = file.name;
+                          this.isPdf = file.type === 'application/pdf';
+                          if (this.isPdf) {
+                              this.previewUrl = null;
+                          } else {
+                              const reader = new FileReader();
+                              reader.onload = (e) => { this.previewUrl = e.target.result; };
+                              reader.readAsDataURL(file);
+                          }
+                      },
+                      clearFile() {
+                          this.previewUrl = null;
+                          this.fileName = '';
+                          this.isPdf = false;
+                          if (this.$refs.lateFeeProofInput) {
+                              this.$refs.lateFeeProofInput.value = '';
+                          }
+                      }
+                  }"
                   @submit="submitting = true">
                 @csrf
                 <div class="mb-5">
-                    <label class="block text-xs font-bold text-gray-700 mb-1">Unggah Bukti Transfer / Struk <span class="text-red-500">*</span></label>
-                    <input type="file" name="late_fee_proof" accept="image/jpeg,image/png,image/jpg,application/pdf" required class="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-500 file:text-white hover:file:bg-primary-600 border border-gray-200 rounded-xl p-1.5 focus:outline-none cursor-pointer">
-                    <span class="text-[10px] text-gray-400 mt-1 block">Format: JPG, PNG, atau PDF (Maks. 2 MB)</span>
+                    <label class="block text-xs font-bold text-gray-700 mb-1.5">Unggah Bukti Transfer / Struk <span class="text-red-500">*</span></label>
+                    <input x-ref="lateFeeProofInput"
+                           id="late_fee_proof_input_{{ $order->id }}"
+                           type="file"
+                           name="late_fee_proof"
+                           accept="image/jpeg,image/png,image/jpg,application/pdf"
+                           @change="onFileChange($event)"
+                           required
+                           class="sr-only">
+
+                    <div x-show="!previewUrl && !isPdf" class="border border-dashed border-gray-300 rounded-xl p-3 text-center bg-gray-50/70">
+                        <label for="late_fee_proof_input_{{ $order->id }}" class="cursor-pointer inline-flex items-center gap-1.5 bg-white border border-gray-200 hover:border-primary-500 text-xs font-bold text-gray-700 px-3 py-1.5 rounded-lg shadow-2xs transition">
+                            Pilih File Bukti Denda
+                        </label>
+                        <span class="text-[10px] text-gray-400 mt-1 block">Format: JPG, PNG, atau PDF (Maks. 2 MB)</span>
+                    </div>
+
+                    <div x-show="previewUrl || isPdf" x-cloak class="border border-gray-200 rounded-xl p-2.5 bg-gray-50 space-y-2">
+                        <template x-if="previewUrl">
+                            <img :src="previewUrl" alt="Preview Bukti Denda" class="w-full max-h-40 object-contain rounded-lg bg-white border border-gray-200">
+                        </template>
+                        <template x-if="isPdf">
+                            <div class="flex items-center gap-2 p-2 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-gray-700">
+                                <span class="truncate" x-text="fileName"></span>
+                            </div>
+                        </template>
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                            <span class="text-gray-600 font-medium truncate" x-text="fileName"></span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <label for="late_fee_proof_input_{{ $order->id }}" class="cursor-pointer px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold transition">Ganti</label>
+                                <button type="button" @click="clearFile()" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold transition cursor-pointer">Hapus</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p x-show="fileError" x-cloak x-text="fileError" class="text-xs text-red-600 font-semibold mt-1"></p>
                 </div>
 
                 <div class="flex gap-2">
