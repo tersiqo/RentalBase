@@ -446,8 +446,9 @@
                 if (!this.fullName || this.fullName.trim().length < 3) {
                     errs.push('Nama lengkap sesuai KTP wajib diisi.');
                 }
-                if (!this.identityNumber || this.identityNumber.trim().length < 8) {
-                    errs.push('Nomor KTP minimal 8 digit.');
+                const cleanNik = (this.identityNumber || '').trim();
+                if (!/^\d{16}$/.test(cleanNik)) {
+                    errs.push('Nomor KTP / NIK wajib terdiri dari tepat 16 digit angka.');
                 }
                 if (!this.identityAddress || this.identityAddress.trim().length < 10) {
                     errs.push('Alamat sesuai KTP minimal 10 karakter.');
@@ -1435,8 +1436,14 @@
                                 @enderror
                             </div>
                             <div>
-                                <label for="identity_number" class="block text-xs font-bold text-gray-700 mb-1.5 uppercase">Nomor KTP / NIK <span class="text-red-500">*</span></label>
-                                <input type="text" id="identity_number" name="identity_number" x-model="identityNumber" inputmode="numeric" pattern="[0-9]*" maxlength="16" autocomplete="off" value="{{ old('identity_number', $defaultIdentityNumber) }}" class="w-full border border-gray-200 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold text-gray-900 focus:ring-primary-500 focus:border-primary-500" placeholder="16 digit nomor NIK KTP" :required="!useExistingIdentity">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label for="identity_number" class="block text-xs font-bold text-gray-700 uppercase">Nomor KTP / NIK <span class="text-red-500">*</span></label>
+                                    <span class="text-[11px] font-mono font-semibold"
+                                          :class="identityNumber.length === 16 && /^\d{16}$/.test(identityNumber) ? 'text-emerald-600' : 'text-gray-400'"
+                                          x-text="(identityNumber ? identityNumber.length : 0) + '/16 digit'"></span>
+                                </div>
+                                <input type="text" id="identity_number" name="identity_number" x-model="identityNumber" @input="identityNumber = $event.target.value.replace(/[^0-9]/g, '').slice(0, 16)" inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16" autocomplete="off" value="{{ old('identity_number', $defaultIdentityNumber) }}" class="w-full border border-gray-200 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold text-gray-900 focus:ring-primary-500 focus:border-primary-500" placeholder="16 digit angka NIK KTP" :required="!useExistingIdentity">
+                                <p x-show="identityNumber.length > 0 && !/^\d{16}$/.test(identityNumber)" x-cloak class="text-[11px] text-amber-600 mt-1 font-semibold">Nomor KTP / NIK harus terdiri dari tepat 16 digit angka.</p>
                                 @error('identity_number')
                                     <p class="text-xs text-red-600 mt-1 font-semibold">{{ $message }}</p>
                                 @enderror
