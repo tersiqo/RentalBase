@@ -460,24 +460,27 @@
                                 <td class="py-4 px-6 align-middle text-right whitespace-nowrap">
                                     <div class="flex items-center justify-end gap-2">
                                         {{-- Tinjau Button --}}
+                                        @php
+                                            $regPayload = [
+                                                'id'               => $reg->id,
+                                                'business_name'    => $reg->business_name,
+                                                'subdomain'        => $reg->subdomain,
+                                                'admin_name'       => $reg->admin_name,
+                                                'admin_email'      => $reg->admin_email,
+                                                'admin_phone'      => $reg->admin_phone,
+                                                'plan_name'        => $reg->plan_name,
+                                                'status'           => $reg->status,
+                                                'description'      => $reg->description ?? '',
+                                                'rejection_reason' => $reg->rejection_reason ?? '',
+                                                'payment_proof'    => storage_url($reg->payment_proof) ?: '',
+                                                'logo_url'         => $logoUrl ?: '',
+                                                'created_at'       => $reg->created_at ? $reg->created_at->translatedFormat('d F Y, H:i') : '-',
+                                                'verify_url'       => route('owner.registrations.verify', $reg->id),
+                                                'reject_url'       => route('owner.registrations.reject', $reg->id),
+                                            ];
+                                        @endphp
                                         <button type="button"
-                                                @click="activeTenant = {
-                                                    id: {{ $reg->id }},
-                                                    business_name: '{{ addslashes($reg->business_name) }}',
-                                                    subdomain: '{{ $reg->subdomain }}',
-                                                    admin_name: '{{ addslashes($reg->admin_name) }}',
-                                                    admin_email: '{{ $reg->admin_email }}',
-                                                    admin_phone: '{{ $reg->admin_phone }}',
-                                                    plan_name: '{{ $reg->plan_name }}',
-                                                    status: '{{ $reg->status }}',
-                                                    description: '{{ addslashes($reg->description ?? '') }}',
-                                                    rejection_reason: '{{ addslashes($reg->rejection_reason ?? '') }}',
-                                                    payment_proof: '{{ storage_url($reg->payment_proof) ?: '' }}',
-                                                    logo_url: '{{ $logoUrl ?: '' }}',
-                                                    created_at: '{{ $reg->created_at ? $reg->created_at->translatedFormat('d F Y, H:i') : '-' }}',
-                                                    verify_url: '{{ route('owner.registrations.verify', $reg->id) }}',
-                                                    reject_url: '{{ route('owner.registrations.reject', $reg->id) }}'
-                                                }; showModal = true"
+                                                @click="activeTenant = {{ \Illuminate\Support\Js::from($regPayload) }}; showModal = true"
                                                 class="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm transition-colors flex items-center gap-1.5">
                                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
