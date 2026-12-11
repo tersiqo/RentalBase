@@ -426,7 +426,7 @@
 
         // Simpan file ke temporary session storage server agar tidak hilang jika halaman di-refresh atau gagal validasi
         try {
-            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '{{ csrf_token() }}';
             const formData = new FormData();
             formData.append('type', type);
             formData.append('file', file);
@@ -464,7 +464,7 @@
         }
 
         try {
-            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '{{ csrf_token() }}';
             await fetch(`${this.tempRemoveBaseUrl}/${type}`, {
                 method: 'DELETE',
                 headers: {
