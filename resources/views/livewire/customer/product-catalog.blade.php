@@ -343,14 +343,19 @@
 
             <!-- Flash notification if item added to cart -->
             @if(session()->has('cart_success'))
-                <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 5000)" class="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between shadow-sm animate-fade-in-up">
+                <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 4500)" x-transition.opacity.duration.300ms class="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between gap-2 shadow-sm animate-fade-in-up">
                     <div class="flex items-center gap-2.5">
                         <svg class="w-5 h-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                         <span class="text-sm font-semibold">{{ session('cart_success') }}</span>
                     </div>
-                    <a href="{{ route('customer.cart', ['subdomain' => $client->subdomain]) }}" wire:navigate class="px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition shrink-0 ml-2">
-                        Buka Keranjang &rarr;
-                    </a>
+                    <div class="flex items-center gap-2 shrink-0 ml-2">
+                        <a href="{{ route('customer.cart', ['subdomain' => $client->subdomain]) }}" wire:navigate class="px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition">
+                            Buka Keranjang &rarr;
+                        </a>
+                        <button type="button" @click="show = false" aria-label="Tutup notifikasi" class="text-emerald-600 hover:text-emerald-800 p-1 rounded-lg hover:bg-emerald-100 transition cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
                 </div>
             @endif
 
