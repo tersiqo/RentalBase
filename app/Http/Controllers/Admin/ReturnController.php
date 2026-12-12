@@ -160,7 +160,13 @@ class ReturnController extends Controller
                 $return->late_fee_status = 'menunggu_pembayaran';
                 $return->return_status = 'diterima';
                 $order->status = 'menunggu_pembayaran_denda';
-                $msg = 'Tagihan denda sebesar Rp ' . number_format($lateFeeAmount, 0, ',', '.') . " untuk pesanan #{$order->order_number} berhasil diterbitkan.";
+
+                // Barang fisik sudah diterima toko, jadi unit harus bisa disewakan
+                // lagi. Denda tetap tercatat sebagai piutang (KTP masih ditahan).
+                $lockedDamagedUnits = $this->releaseReturnedUnits($order);
+
+                $msg = 'Tagihan denda sebesar Rp ' . number_format($lateFeeAmount, 0, ',', '.') . " untuk pesanan #{$order->order_number} berhasil diterbitkan dan unit barang telah dikembalikan ke status tersedia."
+                    . ($lockedDamagedUnits > 0 ? " Catatan: {$lockedDamagedUnits} unit tetap dikunci berstatus Rusak/Maintenance." : '');
             } else {
                 // Cegah penyelesaian pesanan bila masih ada Kasus Kerusakan yang aktif/belum lunas
                 if ($this->hasUnresolvedDamageCases($order)) {
@@ -405,26 +411,55 @@ class ReturnController extends Controller
     }
 
     /**
-     * Lepas unit fisik yang kembali & kembalikan jaminan KTP fisik.
+     * Lepas unit fisik yang sudah kembali ke toko agar bisa disewakan lagi.
+     *
+     * Unit rusak/maintenance tetap dikunci. Unit yang masih dipakai order lain
+     * yang aktif juga tidak dilepas. Aman dipanggil berulang (idempoten).
      *
      * @return int Jumlah unit yang tetap dikunci karena rusak/maintenance.
      */
-    private function finalizeReturn(Order $order, ReturnModel $return, Carbon $now): int
+    private function releaseReturnedUnits(Order $order): int
     {
         $lockedDamagedUnits = 0;
 
         foreach ($order->orderItems as $item) {
             foreach ($item->orderItemUnits as $oiu) {
                 $unit = $oiu->equipmentUnit;
-                if ($unit) {
-                    if (in_array($unit->status, ['rusak', 'damaged', 'maintenance'], true)) {
-                        $lockedDamagedUnits++;
-                    } else {
-                        $unit->update(['status' => 'tersedia']);
-                    }
+                if (! $unit) {
+                    continue;
                 }
+
+                if (in_array($unit->status, ['rusak', 'damaged', 'maintenance'], true)) {
+                    $lockedDamagedUnits++;
+
+                    continue;
+                }
+
+                $usedByOtherOrder = $unit->orderItemUnits()
+                    ->whereHas('orderItem.order', function ($query) use ($order) {
+                        $query->where('id', '!=', $order->id)
+                            ->whereNotIn('status', ['batal', 'dibatalkan', 'ditolak', 'selesai']);
+                    })->exists();
+
+                if ($usedByOtherOrder) {
+                    continue;
+                }
+
+                $unit->update(['status' => 'tersedia']);
             }
         }
+
+        return $lockedDamagedUnits;
+    }
+
+    /**
+     * Lepas unit fisik yang kembali & kembalikan jaminan KTP fisik.
+     *
+     * @return int Jumlah unit yang tetap dikunci karena rusak/maintenance.
+     */
+    private function finalizeReturn(Order $order, ReturnModel $return, Carbon $now): int
+    {
+        $lockedDamagedUnits = $this->releaseReturnedUnits($order);
 
         if ($order->identityGuarantee && $order->identityGuarantee->status === 'dititipkan') {
             $order->identityGuarantee->update([
