@@ -443,7 +443,7 @@ class PageController extends Controller
                         'return_status'       => 'diajukan',
                         'calculated_late_fee' => $lateFeeData['total_late_fee'] ?? 0,
                         'late_fee_amount'     => $lateFeeData['total_late_fee'] ?? 0,
-                        'late_fee_status'     => $hasLateFee ? 'menunggu_pembayaran' : 'tidak_ada',
+                        'late_fee_status'     => $proofPath ? 'menunggu_verifikasi' : ($hasLateFee ? 'menunggu_pembayaran' : 'tidak_ada'),
                         'late_fee_proof'      => $proofPath,
                         'notes'               => $validated['notes'] ?? null,
                     ]

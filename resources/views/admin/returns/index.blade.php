@@ -160,6 +160,7 @@
                                 'customer_notes' => $ret?->notes,
                                 'existing_fee' => $ret ? (float) $ret->late_fee_amount : null,
                                 'late_fee_status' => $ret?->late_fee_status ?? 'tidak_ada',
+                                'late_fee_rejection_reason' => $ret?->late_fee_rejection_reason,
                                 'late_fee_proof_url' => storage_url($ret?->late_fee_proof),
                                 'checked_return_count' => $checkedReturnCount,
                                 'damaged_units_count' => $damagedUnitsCount,
@@ -560,13 +561,16 @@
                                         <svg class="w-4 h-4 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                                         <span>Bukti Pembayaran Denda Customer</span>
                                     </span>
-                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
-                                        Perlu Verifikasi
-                                    </span>
+                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700"
+                                          x-text="activeOrder.late_fee_status === 'menunggu_verifikasi' ? 'Perlu Verifikasi' : (activeOrder.late_fee_status === 'ditolak' ? 'Ditolak' : 'Lunas')"></span>
                                 </div>
                                 <p class="text-blue-800 text-[11.5px] leading-relaxed">
                                     Customer telah mengunggah bukti pembayaran denda keterlambatan. Periksa bukti transfer sebelum menyelesaikan pengembalian.
                                 </p>
+                                <template x-if="activeOrder.late_fee_status === 'ditolak'">
+                                    <p class="text-rose-700 text-[11.5px] font-semibold leading-relaxed"
+                                       x-text="'Alasan penolakan sebelumnya: ' + (activeOrder.late_fee_rejection_reason || '-')"></p>
+                                </template>
                                 <div class="pt-1 flex items-center gap-2">
                                     <a :href="activeOrder.late_fee_proof_url" target="_blank" class="inline-flex items-center gap-1.5 font-bold text-blue-700 hover:text-blue-900 underline text-xs">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
@@ -588,8 +592,41 @@
                             Batal
                         </button>
 
+                        {{-- Bukti denda menunggu verifikasi: admin wajib memilih terima/tolak --}}
+                        <template x-if="activeOrder.late_fee_status === 'menunggu_verifikasi' && activeOrder.late_fee_proof_url">
+                            <div class="w-full space-y-2.5">
+                                <div>
+                                    <label for="late_fee_rejection_reason" class="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1">
+                                        Alasan Penolakan (wajib jika menolak bukti)
+                                    </label>
+                                    <textarea id="late_fee_rejection_reason"
+                                              name="rejection_reason"
+                                              rows="2"
+                                              maxlength="500"
+                                              placeholder="Contoh: nominal transfer tidak sesuai atau bukti tidak terbaca."
+                                              class="w-full border-gray-300 rounded-md text-xs text-gray-800 px-3 py-2 border focus:ring-orange-500 focus:border-orange-500"></textarea>
+                                </div>
+                                <div class="flex flex-wrap justify-end gap-2">
+                                    <button type="submit"
+                                            :formaction="'/admin/returns/' + activeOrder.id + '/verify-late-fee'"
+                                            name="decision"
+                                            value="terima"
+                                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md transition shadow-xs cursor-pointer">
+                                        Terima Bukti Denda
+                                    </button>
+                                    <button type="submit"
+                                            :formaction="'/admin/returns/' + activeOrder.id + '/verify-late-fee'"
+                                            name="decision"
+                                            value="tolak"
+                                            class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-md transition shadow-xs cursor-pointer">
+                                        Tolak Bukti Denda
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+
                         {{-- Jika denda = 0 -> Barang Kembali Normal --}}
-                        <template x-if="Number(overrideFee) <= 0">
+                        <template x-if="activeOrder.late_fee_status !== 'menunggu_verifikasi' && Number(overrideFee) <= 0">
                             <button type="submit"
                                     @click="$refs.actionTypeInput.value = 'normal'"
                                     :disabled="activeOrder.unresolved_damage_cases_count > 0"
@@ -600,7 +637,7 @@
                         </template>
 
                         {{-- Jika denda > 0 -> Terbitkan Tagihan Denda / Selesaikan --}}
-                        <template x-if="Number(overrideFee) > 0">
+                        <template x-if="activeOrder.late_fee_status !== 'menunggu_verifikasi' && Number(overrideFee) > 0">
                             <div class="flex flex-wrap gap-2">
                                 <button type="submit"
                                         @click="$refs.actionTypeInput.value = 'denda'"

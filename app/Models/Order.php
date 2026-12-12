@@ -240,6 +240,14 @@ class Order extends Model
                 return 'Bukti pembayaran denda telah dikirim. Toko sedang memverifikasi pembayaran denda Anda.';
             }
 
+            if ($this->returnModel?->late_fee_status === 'ditolak') {
+                $reason = trim((string) $this->returnModel?->late_fee_rejection_reason);
+
+                return 'Bukti pembayaran denda Anda ditolak.'
+                    .($reason !== '' ? ' Alasan: '.$reason : '')
+                    .' Silakan unggah ulang bukti transfer denda sebesar Rp '.number_format($feeAmount, 0, ',', '.').'.';
+            }
+
             return 'Pesanan memiliki tagihan denda keterlambatan pengembalian sebesar Rp ' . number_format($feeAmount, 0, ',', '.') . '. Silakan lakukan pembayaran dan unggah bukti transfer agar pesanan dapat diselesaikan.';
         }
 
