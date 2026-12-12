@@ -433,4 +433,62 @@ class AdminOrderManagementTest extends TestCase
         $response->assertSee('Kirim Permintaan ke Customer');
         $response->assertSee('Tolak &amp; Batalkan Pesanan Permanen', false);
     }
+
+    public function test_reject_order_validates_cancellation_reason_empty_whitespace_and_min_length(): void
+    {
+        $order = $this->createOrder(['status' => 'menunggu_konfirmasi']);
+        $expectedMessage = 'Alasan penolakan pesanan wajib diisi minimal 10 karakter agar jelas bagi pelanggan.';
+
+        $invalidReasons = [
+            'empty' => '',
+            'whitespace' => '            ',
+            'too_short' => 'batal aja',
+            'padded_short' => '   batal   ',
+        ];
+
+        foreach ($invalidReasons as $case => $reason) {
+            $response = $this->actingAs($this->adminA)
+                ->from(route('admin.orders.show', $order))
+                ->post(route('admin.orders.reject', $order), [
+                    'cancellation_reason' => $reason,
+                ]);
+
+            $response->assertRedirect(route('admin.orders.show', $order));
+            $response->assertSessionHasErrors(['cancellation_reason' => $expectedMessage]);
+
+            $this->assertDatabaseHas('orders', [
+                'id' => $order->id,
+                'status' => 'menunggu_konfirmasi',
+                'cancellation_reason' => null,
+            ]);
+        }
+
+        // Pastikan halaman detail pesanan tetap membuka form penolakan & menampilkan pesan error validasi
+        $followResponse = $this->actingAs($this->adminA)
+            ->from(route('admin.orders.show', $order))
+            ->followingRedirects()
+            ->post(route('admin.orders.reject', $order), [
+                'cancellation_reason' => 'pendek',
+            ]);
+
+        $followResponse->assertOk();
+        $followResponse->assertSee('showRejectForm: true', false);
+        $followResponse->assertSee('minlength="10"', false);
+        $followResponse->assertSee('maxlength="500"', false);
+        $followResponse->assertSee($expectedMessage);
+
+        // Input >= 10 karakter (setelah trim) harus berhasil menolak pesanan
+        $validResponse = $this->actingAs($this->adminA)->post(route('admin.orders.reject', $order), [
+            'cancellation_reason' => '   Stok unit kamera sedang dalam perawatan berkala   ',
+        ]);
+
+        $validResponse->assertRedirect(route('admin.orders.index'));
+        $validResponse->assertSessionHas('success');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'dibatalkan',
+            'cancellation_reason' => 'Stok unit kamera sedang dalam perawatan berkala',
+        ]);
+    }
 }

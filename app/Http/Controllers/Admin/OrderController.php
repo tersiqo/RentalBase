@@ -289,7 +289,24 @@ class OrderController extends Controller
             abort(403, 'Kamu tidak memiliki akses ke pesanan ini.');
         }
 
-        return DB::transaction(function () use ($request, $order, $user) {
+        if ($request->has('cancellation_reason') && is_string($request->input('cancellation_reason'))) {
+            $request->merge([
+                'cancellation_reason' => trim($request->input('cancellation_reason')),
+            ]);
+        }
+
+        $validated = $request->validate([
+            'cancellation_reason' => ['required', 'string', 'min:10', 'max:500'],
+        ], [
+            'cancellation_reason.required' => 'Alasan penolakan pesanan wajib diisi minimal 10 karakter agar jelas bagi pelanggan.',
+            'cancellation_reason.string'   => 'Alasan penolakan pesanan wajib diisi minimal 10 karakter agar jelas bagi pelanggan.',
+            'cancellation_reason.min'      => 'Alasan penolakan pesanan wajib diisi minimal 10 karakter agar jelas bagi pelanggan.',
+            'cancellation_reason.max'      => 'Alasan penolakan pesanan maksimal 500 karakter.',
+        ]);
+
+        $reason = $validated['cancellation_reason'];
+
+        return DB::transaction(function () use ($request, $order, $user, $reason) {
             $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
 
             // Boleh tolak jika statusnya masih dalam proses verifikasi atau menunggu pembayaran
@@ -299,7 +316,6 @@ class OrderController extends Controller
             }
 
             $actionType = $request->input('action_type');
-            $reason = $request->input('cancellation_reason', 'Ditolak/dibatalkan oleh admin.');
 
             // Jika admin hanya meminta unggah ulang KTP (tidak membatalkan order)
             if ($actionType === 'request_reupload' || $request->boolean('request_reupload')) {
@@ -359,7 +375,7 @@ class OrderController extends Controller
 
             $lockedOrder->update([
                 'status'              => 'dibatalkan',
-                'cancellation_reason' => $request->input('cancellation_reason', 'Ditolak/dibatalkan oleh admin.'),
+                'cancellation_reason' => $reason,
             ]);
 
             return redirect()->route('admin.orders.index')

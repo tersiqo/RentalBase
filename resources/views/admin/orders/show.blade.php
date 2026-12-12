@@ -454,7 +454,7 @@
 
         {{-- Kartu Tindakan Admin (Verifikasi / Konfirmasi) --}}
         @if(in_array($order->status, ['menunggu_konfirmasi', 'menunggu_verifikasi', 'verifikasi', 'menunggu_pembayaran']))
-            <div id="tindakan-admin" class="bg-white border-2 border-orange-400 rounded-lg shadow-sm p-5" x-data="{ showRejectForm: false }">
+            <div id="tindakan-admin" class="bg-white border-2 border-orange-400 rounded-lg shadow-sm p-5" x-data="{ showRejectForm: {{ $errors->has('cancellation_reason') ? 'true' : 'false' }} }">
                 <div class="flex items-center gap-2 mb-3">
                     <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
                     <h2 class="text-xs font-bold text-orange-600 uppercase tracking-wider">Tindakan Admin</h2>
@@ -529,8 +529,13 @@
                         <textarea name="cancellation_reason"
                                   rows="3"
                                   required
+                                  minlength="10"
+                                  maxlength="500"
                                   placeholder="Contoh: Customer membatalkan sewa atau stok unit sedang tidak tersedia..."
-                                  class="w-full border border-gray-300 rounded-md text-xs px-3 py-2 focus:ring-red-500 focus:border-red-500 mb-3"></textarea>
+                                  class="w-full border @error('cancellation_reason') border-red-500 @else border-gray-300 @enderror rounded-md text-xs px-3 py-2 focus:ring-red-500 focus:border-red-500 {{ $errors->has('cancellation_reason') ? 'mb-1' : 'mb-3' }}">{{ old('cancellation_reason') }}</textarea>
+                        @error('cancellation_reason')
+                            <p class="text-xs text-red-600 font-medium mb-3">{{ $message }}</p>
+                        @enderror
                         <div class="flex gap-2">
                             <button type="button" @click="showRejectForm = false"
                                     class="flex-1 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-md cursor-pointer">
