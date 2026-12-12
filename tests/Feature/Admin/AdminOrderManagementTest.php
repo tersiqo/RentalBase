@@ -666,4 +666,91 @@ class AdminOrderManagementTest extends TestCase
         $showNonManual->assertDontSee('Pembayaran Tunai / Langsung di Toko');
         $showNonManual->assertSee('Belum ada catatan pembayaran untuk pesanan ini.');
     }
+
+    public function test_reject_order_with_payment_sets_menunggu_refund_and_renders_refund_upload_panel(): void
+    {
+        Storage::fake('public');
+
+        $order = $this->createOrder(['status' => 'menunggu_verifikasi']);
+        $paymentMethod = ClientPaymentMethod::create([
+            'client_id' => $this->clientA->id,
+            'bank_name' => 'BCA',
+            'account_number' => '1234567890',
+            'account_holder' => 'Studio A',
+            'is_active' => true,
+        ]);
+        Payment::create([
+            'order_id' => $order->id,
+            'client_payment_method_id' => $paymentMethod->id,
+            'amount' => 900000,
+            'payment_proof' => 'payments/transfer.jpg',
+            'status' => 'menunggu_konfirmasi',
+        ]);
+
+        // Tolak pesanan yang sudah memiliki pembayaran -> refund_status = menunggu_refund
+        $rejectResponse = $this->actingAs($this->adminA)->post(route('admin.orders.reject', $order), [
+            'cancellation_reason' => 'Stok barang mendadak tidak tersedia untuk tanggal tersebut.',
+        ]);
+
+        $rejectResponse->assertRedirect(route('admin.orders.index'));
+        $rejectResponse->assertSessionHas('success');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'dibatalkan',
+            'refund_status' => 'menunggu_refund',
+        ]);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'client_id' => $this->clientA->id,
+            'module' => 'orders',
+            'action' => 'order_rejected',
+        ]);
+
+        // Detail pesanan menampilkan panel Proses Pengembalian Dana (Refund) & tombol Kirim Bukti Refund
+        $showBeforeRefund = $this->actingAs($this->adminA)->get(route('admin.orders.show', $order));
+        $showBeforeRefund->assertOk();
+        $showBeforeRefund->assertSee('Proses Pengembalian Dana (Refund)');
+        $showBeforeRefund->assertSee('Menunggu Refund');
+        $showBeforeRefund->assertSee('Kirim Bukti Refund');
+        $showBeforeRefund->assertSee(route('admin.orders.refund', $order->id), false);
+        $showBeforeRefund->assertSee('name="refund_proof"', false);
+
+        // Proses upload bukti refund -> refund_status = refund_selesai + ActivityLog tercatat
+        $refundResponse = $this->actingAs($this->adminA)->post(route('admin.orders.refund', $order), [
+            'refund_proof' => UploadedFile::fake()->create('bukti_refund.jpg', 200, 'image/jpeg'),
+        ]);
+        $refundResponse->assertRedirect();
+        $refundResponse->assertSessionHas('success');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'refund_status' => 'refund_selesai',
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'client_id' => $this->clientA->id,
+            'module' => 'orders',
+            'action' => 'order_refund_processed',
+        ]);
+
+        $showAfterRefund = $this->actingAs($this->adminA)->get(route('admin.orders.show', $order));
+        $showAfterRefund->assertOk();
+        $showAfterRefund->assertSee('Refund Selesai');
+        $showAfterRefund->assertSee('Bukti Transfer Refund Terunggah');
+    }
+
+    public function test_process_refund_rejects_non_cancelled_order(): void
+    {
+        Storage::fake('public');
+
+        $order = $this->createOrder(['status' => 'siap_kirim']);
+
+        $response = $this->actingAs($this->adminA)->post(route('admin.orders.refund', $order), [
+            'refund_proof' => UploadedFile::fake()->create('bukti_refund.jpg', 200, 'image/jpeg'),
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error');
+        $this->assertNull($order->fresh()->refund_proof);
+    }
 }

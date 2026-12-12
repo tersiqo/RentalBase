@@ -168,8 +168,9 @@ class OrderController extends Controller
         $ktpUrl    = $getFileUrl($order->identityGuarantee?->identity_document_image ?? $order->identityGuarantee?->ktp_photo);
         $selfieUrl = $getFileUrl($order->identityGuarantee?->face_image ?? $order->identityGuarantee?->selfie_photo);
 
-        // URL preview bukti pembayaran (dari payment terakhir)
+        // URL preview bukti pembayaran (dari payment terakhir) & bukti refund
         $paymentProofUrl = $getFileUrl($order->latestPayment?->payment_proof ?? $order->latestPayment?->proof_of_payment);
+        $refundProofUrl  = $getFileUrl($order->refund_proof);
 
         // Rekening tujuan pembayaran (tanpa mengubah relasi model Payment)
         $paymentMethod = $order->latestPayment?->client_payment_method_id
@@ -189,6 +190,7 @@ class OrderController extends Controller
             'ktpUrl',
             'selfieUrl',
             'paymentProofUrl',
+            'refundProofUrl',
             'paymentMethod',
             'isManualCashOrder',
         ));
@@ -375,7 +377,16 @@ class OrderController extends Controller
             }
 
             $isIdentityRejection = ($previousStatus === 'menunggu_konfirmasi');
-            $hasVerifiedPayment = $lockedOrder->payments()->where('status', 'terverifikasi')->exists();
+            $hasRefundablePayment = $lockedOrder->payments()
+                ->where('status', '!=', 'ditolak')
+                ->where(function ($q) {
+                    $q->whereIn('status', ['terverifikasi', 'diterima', 'dikonfirmasi', 'sukses', 'lunas', 'berhasil'])
+                        ->orWhere(function ($sub) {
+                            $sub->whereNotNull('payment_proof')
+                                ->where('payment_proof', '!=', '');
+                        });
+                })
+                ->exists();
 
             if ($isIdentityRejection && $lockedOrder->identityGuarantee) {
                 $lockedOrder->identityGuarantee()->lockForUpdate()->first()?->update([
@@ -416,7 +427,7 @@ class OrderController extends Controller
                 }
             }
 
-            $refundStatus = $hasVerifiedPayment ? 'menunggu_refund' : 'tidak_ada';
+            $refundStatus = $hasRefundablePayment ? 'menunggu_refund' : 'tidak_ada';
 
             $lockedOrder->update([
                 'status'              => 'dibatalkan',
@@ -424,18 +435,23 @@ class OrderController extends Controller
                 'refund_status'       => $refundStatus,
             ]);
 
+            $logDescription = sprintf(
+                'Pesanan #%s (status sebelumnya: %s) dibatalkan oleh admin (%s). Alasan: %s',
+                $lockedOrder->order_number,
+                $previousStatus,
+                $user?->name ?? 'Admin',
+                $reason
+            );
+            if ($refundStatus === 'menunggu_refund') {
+                $logDescription .= ' Status pengembalian dana disetel ke Menunggu Refund.';
+            }
+
             ActivityLog::create([
                 'client_id'   => $lockedOrder->client_id,
                 'user_id'     => $user?->id,
                 'action'      => $isReadyToShip ? 'order_emergency_cancelled' : 'order_rejected',
                 'module'      => 'orders',
-                'description' => sprintf(
-                    'Pesanan #%s (status sebelumnya: %s) dibatalkan oleh admin (%s). Alasan: %s',
-                    $lockedOrder->order_number,
-                    $previousStatus,
-                    $user?->name ?? 'Admin',
-                    $reason
-                ),
+                'description' => $logDescription,
                 'ip_address'  => $request->ip(),
             ]);
 
@@ -583,8 +599,13 @@ class OrderController extends Controller
             'refund_proof.max'      => 'Ukuran file bukti refund maksimal 2 MB.',
         ]);
 
-        return DB::transaction(function () use ($request, $order, $client) {
+        return DB::transaction(function () use ($request, $order, $client, $user) {
             $lockedOrder = Order::where('client_id', $client->id)->lockForUpdate()->findOrFail($order->id);
+
+            if (! in_array($lockedOrder->status, ['batal', 'dibatalkan', 'ditolak'], true)) {
+                return redirect()->back()
+                    ->with('error', 'Refund hanya dapat diproses untuk pesanan yang telah dibatalkan atau ditolak.');
+            }
 
             $file = $request->file('refund_proof');
             $fileName = 'refund_' . $lockedOrder->id . '_' . time() . '_' . Str::random(8) . '.' . $file->getClientOriginalExtension();
@@ -599,6 +620,20 @@ class OrderController extends Controller
             $lockedOrder->update([
                 'refund_status' => 'refund_selesai',
                 'refund_proof'  => $path,
+            ]);
+
+            ActivityLog::create([
+                'client_id'   => $client->id,
+                'user_id'     => $user?->id,
+                'action'      => 'order_refund_processed',
+                'module'      => 'orders',
+                'description' => sprintf(
+                    'Bukti pengembalian dana (refund) untuk pesanan #%s sebesar %s telah diunggah oleh %s.',
+                    $lockedOrder->order_number,
+                    $lockedOrder->formatted_total,
+                    $user?->name ?? 'Admin'
+                ),
+                'ip_address'  => $request->ip(),
             ]);
 
             return redirect()->back()->with('success', 'Refund pesanan #' . $lockedOrder->order_number . ' berhasil diproses dan bukti tersimpan.');
