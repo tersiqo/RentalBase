@@ -602,4 +602,68 @@ class AdminOrderManagementTest extends TestCase
             'refund_status' => 'tidak_ada',
         ]);
     }
+
+    public function test_confirm_cannot_bypass_payment_proof_with_direct_ready_or_without_valid_payment(): void
+    {
+        $expectedError = 'Pesanan belum memiliki bukti pembayaran yang diunggah oleh pelanggan.';
+
+        // 1. Order menunggu_konfirmasi tanpa payment + direct_ready=1 -> ditolak
+        $orderKonfirmasi = $this->createOrder(['status' => 'menunggu_konfirmasi']);
+
+        $showKonfirmasi = $this->actingAs($this->adminA)->get(route('admin.orders.show', $orderKonfirmasi));
+        $showKonfirmasi->assertOk();
+        $showKonfirmasi->assertSee('Setujui Identitas &amp; Minta Bayar', false);
+        $showKonfirmasi->assertDontSee('name="direct_ready"', false);
+        $showKonfirmasi->assertDontSee('Konfirmasi Langsung Lunas (Siap Kirim)');
+
+        $resDirect = $this->actingAs($this->adminA)->post(route('admin.orders.confirm', $orderKonfirmasi), [
+            'direct_ready' => '1',
+        ]);
+        $resDirect->assertRedirect();
+        $resDirect->assertSessionHas('error', $expectedError);
+        $this->assertSame('menunggu_konfirmasi', $orderKonfirmasi->fresh()->status);
+
+        // 2. Order menunggu_pembayaran tanpa payment -> ditolak & tombol direct_ready tidak tampil
+        $orderMenungguBayar = $this->createOrder(['status' => 'menunggu_pembayaran']);
+
+        $showBayar = $this->actingAs($this->adminA)->get(route('admin.orders.show', $orderMenungguBayar));
+        $showBayar->assertOk();
+        $showBayar->assertSee('Menunggu Bukti Pembayaran');
+        $showBayar->assertDontSee('name="direct_ready"', false);
+        $showBayar->assertDontSee('Konfirmasi Lunas Tunai (Siap Kirim)');
+
+        $resBayar = $this->actingAs($this->adminA)->post(route('admin.orders.confirm', $orderMenungguBayar));
+        $resBayar->assertRedirect();
+        $resBayar->assertSessionHas('error', $expectedError);
+        $this->assertSame('menunggu_pembayaran', $orderMenungguBayar->fresh()->status);
+
+        // 3. Order menunggu_verifikasi yang hanya memiliki payment ditolak -> ditolak
+        $orderRejectedPay = $this->createOrder(['status' => 'menunggu_verifikasi']);
+        $paymentMethod = ClientPaymentMethod::create([
+            'client_id' => $this->clientA->id,
+            'bank_name' => 'BCA',
+            'account_number' => '1234567890',
+            'account_holder' => 'Studio A',
+            'is_active' => true,
+        ]);
+        Payment::create([
+            'order_id' => $orderRejectedPay->id,
+            'client_payment_method_id' => $paymentMethod->id,
+            'amount' => 900000,
+            'payment_proof' => 'payments/rejected.jpg',
+            'status' => 'ditolak',
+        ]);
+
+        $resRejectedPay = $this->actingAs($this->adminA)->post(route('admin.orders.confirm', $orderRejectedPay));
+        $resRejectedPay->assertRedirect();
+        $resRejectedPay->assertSessionHas('error', $expectedError);
+        $this->assertSame('menunggu_verifikasi', $orderRejectedPay->fresh()->status);
+
+        // 4. Order siap_kirim tanpa payment dan bukan reservasi manual tunai tidak diasumsikan Lunas Tunai
+        $nonManualOrder = $this->createOrder(['status' => 'siap_kirim']);
+        $showNonManual = $this->actingAs($this->adminA)->get(route('admin.orders.show', $nonManualOrder));
+        $showNonManual->assertOk();
+        $showNonManual->assertDontSee('Pembayaran Tunai / Langsung di Toko');
+        $showNonManual->assertSee('Belum ada catatan pembayaran untuk pesanan ini.');
+    }
 }

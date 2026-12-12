@@ -176,6 +176,13 @@ class OrderController extends Controller
             ? \App\Models\ClientPaymentMethod::find($order->latestPayment->client_payment_method_id)
             : null;
 
+        $isManualCashOrder = $order->payments->isEmpty()
+            && in_array($order->status, ['siap_kirim', 'diproses', 'dikonfirmasi', 'dikirim', 'sedang_disewa', 'dikembalikan', 'menunggu_pembayaran_denda', 'selesai'], true)
+            && ActivityLog::where('client_id', $order->client_id)
+                ->where('action', 'manual_order_created')
+                ->where('description', 'like', '%#' . $order->order_number . '%')
+                ->exists();
+
         return view('admin.orders.show', compact(
             'order',
             'availableUnits',
@@ -183,6 +190,7 @@ class OrderController extends Controller
             'selfieUrl',
             'paymentProofUrl',
             'paymentMethod',
+            'isManualCashOrder',
         ));
     }
     /**
@@ -212,7 +220,17 @@ class OrderController extends Controller
             }
 
             $directReady = $request->boolean('direct_ready');
-            $hasPayment = $lockedOrder->payments()->exists();
+            $hasValidPayment = $lockedOrder->payments()
+                ->where('status', '!=', 'ditolak')
+                ->whereNotNull('payment_proof')
+                ->where('payment_proof', '!=', '')
+                ->exists();
+
+            // Tolak transisi ke siap_kirim jika belum ada bukti pembayaran yang valid
+            if (! $hasValidPayment && ($directReady || $lockedOrder->status !== 'menunggu_konfirmasi')) {
+                return redirect()->back()
+                    ->with('error', 'Pesanan belum memiliki bukti pembayaran yang diunggah oleh pelanggan.');
+            }
 
             // 1. Verifikasi jaminan identitas KTP jika ada dan belum diverifikasi
             if ($lockedOrder->identityGuarantee && $lockedOrder->identityGuarantee->status !== 'diverifikasi') {
@@ -226,9 +244,9 @@ class OrderController extends Controller
                 }
             }
 
-            // 2. Jika pesanan belum memiliki pembayaran dan bukan directReady, serta berstatus menunggu_konfirmasi:
+            // 2. Jika pesanan belum memiliki pembayaran dan berstatus menunggu_konfirmasi:
             // Alihkan status ke menunggu_pembayaran
-            if (! $hasPayment && ! $directReady && in_array($lockedOrder->status, ['menunggu_konfirmasi'])) {
+            if (! $hasValidPayment && $lockedOrder->status === 'menunggu_konfirmasi') {
                 $lockedOrder->update(['status' => 'menunggu_pembayaran']);
 
                 if (class_exists(\App\Events\OrderConfirmed::class)) {
@@ -243,7 +261,7 @@ class OrderController extends Controller
 
             // 3. 1-CLICK INTEGRATED APPROVAL:
             // Verifikasi bukti transfer pembayaran
-            if ($hasPayment) {
+            if ($hasValidPayment) {
                 $lockedOrder->payments()
                     ->whereIn('status', ['menunggu_konfirmasi', 'pending', 'menunggu_verifikasi'])
                     ->lockForUpdate()

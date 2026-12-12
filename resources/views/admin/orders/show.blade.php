@@ -476,9 +476,14 @@
                 {{-- Tombol Aksi Terima / Pemicu Pembatalan --}}
                 <div x-show="!showRejectForm" class="space-y-2.5">
                     @if($isPreConfirmAction)
+                        @php
+                            $hasValidPayment = $order->latestPayment
+                                && $order->latestPayment->status !== 'ditolak'
+                                && ! empty($order->latestPayment->payment_proof);
+                        @endphp
                         <form action="{{ route('admin.orders.confirm', $order->id) }}" method="POST" class="space-y-2">
                             @csrf
-                            @if($order->latestPayment)
+                            @if($hasValidPayment)
                                 <button type="submit"
                                         class="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -489,22 +494,11 @@
                                         class="w-full px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
                                     <span>Setujui Identitas &amp; Minta Bayar</span>
                                 </button>
-                                <button type="submit" name="direct_ready" value="1"
-                                        class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer"
-                                        title="Gunakan ini jika customer sudah lunas tunai di tempat">
-                                    <span>Konfirmasi Langsung Lunas (Siap Kirim)</span>
-                                </button>
                             @else
                                 <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 leading-relaxed">
                                     <span class="font-bold block mb-0.5">Menunggu Bukti Pembayaran</span>
                                     Customer belum mengunggah struk transfer. Tombol verifikasi akan aktif setelah bukti diunggah.
                                 </div>
-                                <button type="submit" name="direct_ready" value="1"
-                                        class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                                        title="Gunakan hanya jika customer membayar tunai langsung di tempat">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                    <span>Konfirmasi Lunas Tunai (Siap Kirim)</span>
-                                </button>
                             @endif
                         </form>
 
@@ -661,10 +655,10 @@
                     </div>
                 @endif
             @else
-                @if(in_array($order->status, ['siap_kirim', 'diproses', 'dikonfirmasi', 'dikirim', 'sedang_disewa', 'dikembalikan', 'menunggu_pembayaran_denda', 'selesai']))
+                @if($isManualCashOrder ?? false)
                     <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 space-y-1">
                         <p class="font-bold text-emerald-900">Lunas &mdash; Pembayaran Tunai / Langsung di Toko</p>
-                        <p class="text-emerald-700 leading-relaxed">Pesanan ini disetujui melalui pembayaran tunai langsung di tempat tanpa unggahan struk transfer.</p>
+                        <p class="text-emerald-700 leading-relaxed">Pesanan ini tercatat sebagai reservasi manual dengan pembayaran tunai langsung di toko.</p>
                     </div>
                 @else
                     <p class="text-xs text-gray-400 italic">Belum ada catatan pembayaran untuk pesanan ini.</p>
