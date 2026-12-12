@@ -11,6 +11,7 @@ use App\Models\IdentityGuarantee;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemUnit;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ReturnModel;
 use App\Models\User;
@@ -370,6 +371,107 @@ class LateFeeProofVerificationTest extends TestCase
 
         $response->assertSessionHas('error');
         $this->assertSame('lunas', $order->fresh()->returnModel->late_fee_status);
+    }
+
+    public function test_denda_tunai_tercatat_di_tabel_payments(): void
+    {
+        $order = $this->createOrderWithUnpaidFine();
+
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.returns.process', $order), [
+                'action_type' => 'normal',
+                'late_fee_amount' => 50000,
+            ]);
+
+        $response->assertRedirect(route('admin.returns.index'));
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $order->id,
+            'payment_type' => 'late_fee',
+            'amount' => 50000,
+            'status' => 'terverifikasi',
+            'payment_proof' => null,
+            'client_payment_method_id' => null,
+            'verified_by' => $this->admin->id,
+        ]);
+
+        $payment = Payment::where('order_id', $order->id)->where('payment_type', 'late_fee')->firstOrFail();
+        $this->assertNotNull($payment->paid_at);
+        $this->assertNotNull($payment->verified_at);
+        $this->assertStringContainsString('tunai', (string) $payment->notes);
+
+        // latestPayment tetap menunjuk pembayaran sewa, bukan denda.
+        $this->assertNull($order->fresh()->latestPayment);
+    }
+
+    public function test_denda_tunai_tidak_tercatat_dua_kali(): void
+    {
+        $order = $this->createOrderWithUnpaidFine();
+
+        $this->actingAs($this->admin)->post(route('admin.returns.process', $order), [
+            'action_type' => 'normal',
+            'late_fee_amount' => 50000,
+        ]);
+
+        // Percobaan kedua setelah order selesai tidak boleh menambah baris baru.
+        $this->actingAs($this->admin)->post(route('admin.returns.process', $order), [
+            'action_type' => 'normal',
+            'late_fee_amount' => 50000,
+        ]);
+
+        $this->assertSame(
+            1,
+            Payment::where('order_id', $order->id)->where('payment_type', 'late_fee')->count()
+        );
+    }
+
+    public function test_bukti_denda_diterima_tercatat_di_tabel_payments(): void
+    {
+        $order = $this->createOrderWithPendingProof();
+
+        $this->actingAs($this->admin)->post(route('admin.returns.verify-late-fee', $order), [
+            'decision' => 'terima',
+        ]);
+
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $order->id,
+            'payment_type' => 'late_fee',
+            'amount' => 50000,
+            'status' => 'terverifikasi',
+            'payment_proof' => 'returns/bukti-denda.jpg',
+            'verified_by' => $this->admin->id,
+        ]);
+    }
+
+    public function test_bukti_denda_ditolak_tidak_mencatat_pembayaran(): void
+    {
+        $order = $this->createOrderWithPendingProof();
+
+        $this->actingAs($this->admin)->post(route('admin.returns.verify-late-fee', $order), [
+            'decision' => 'tolak',
+            'rejection_reason' => 'Nominal transfer tidak sesuai tagihan.',
+        ]);
+
+        $this->assertDatabaseMissing('payments', [
+            'order_id' => $order->id,
+            'payment_type' => 'late_fee',
+        ]);
+    }
+
+    public function test_pengembalian_tanpa_denda_tidak_mencatat_pembayaran_denda(): void
+    {
+        $order = $this->createOrderWithUnpaidFine();
+
+        $this->actingAs($this->admin)->post(route('admin.returns.process', $order), [
+            'action_type' => 'normal',
+            'late_fee_amount' => 0,
+        ]);
+
+        $this->assertDatabaseMissing('payments', [
+            'order_id' => $order->id,
+            'payment_type' => 'late_fee',
+        ]);
     }
 
     public function test_admin_toko_lain_tidak_bisa_memverifikasi_bukti_denda(): void

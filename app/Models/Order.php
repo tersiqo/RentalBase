@@ -72,7 +72,11 @@ class Order extends Model
 
     public function latestPayment()
     {
-        return $this->hasOne(Payment::class)->latestOfMany();
+        // Hanya pembayaran sewa; denda & kompensasi punya baris payments sendiri
+        // agar kartu pembayaran pesanan tidak tertukar.
+        return $this->hasOne(Payment::class)
+            ->where('payment_type', 'rental')
+            ->latestOfMany();
     }
 
     public function identityGuarantee()
