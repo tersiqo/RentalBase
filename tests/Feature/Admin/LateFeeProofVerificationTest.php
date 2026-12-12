@@ -163,6 +163,96 @@ class LateFeeProofVerificationTest extends TestCase
         ]);
     }
 
+    /**
+     * Order telat yang belum punya bukti bayar denda (alur terbitkan tagihan).
+     */
+    private function createOrderWithUnpaidFine(): Order
+    {
+        $this->seq++;
+
+        $order = Order::create([
+            'client_id' => $this->client->id,
+            'user_id' => $this->customer->id,
+            'order_number' => sprintf('ORD-TAGIH-%03d', $this->seq),
+            'rental_start_date' => now()->subDays(3),
+            'rental_end_date' => now()->subHours(5),
+            'duration_days' => 3,
+            'total_amount' => 300000,
+            'status' => 'sedang_disewa',
+            'shipping_method' => 'ambil_toko',
+            'shipping_address' => 'Ambil di toko',
+        ]);
+
+        $item = OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $this->product->id,
+            'quantity' => 1,
+            'price_per_day' => 100000,
+            'subtotal' => 300000,
+        ]);
+
+        $unit = EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => sprintf('TAGIH-%03d', $this->seq),
+            'condition' => 'baik',
+            'status' => 'disewa',
+        ]);
+
+        OrderItemUnit::create([
+            'order_item_id' => $item->id,
+            'equipment_unit_id' => $unit->id,
+        ]);
+
+        return $order;
+    }
+
+    public function test_terbitkan_tagihan_denda_melepas_unit_tapi_ktp_tetap_ditahan(): void
+    {
+        $order = $this->createOrderWithUnpaidFine();
+        $ktp = $this->attachKtp($order);
+        $unit = EquipmentUnit::where('client_id', $this->client->id)->firstOrFail();
+
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.returns.process', $order), [
+                'action_type' => 'denda',
+                'late_fee_amount' => 40000,
+            ]);
+
+        $response->assertRedirect(route('admin.returns.index'));
+        $response->assertSessionHas('success');
+
+        $order->refresh();
+
+        $this->assertSame('menunggu_pembayaran_denda', $order->status);
+        $this->assertSame('menunggu_pembayaran', $order->returnModel->late_fee_status);
+        $this->assertSame('diterima', $order->returnModel->return_status);
+
+        // Barang fisik sudah kembali ke toko -> unit bisa disewakan lagi.
+        $this->assertSame('tersedia', $unit->fresh()->status);
+
+        // KTP tetap ditahan sampai denda lunas.
+        $this->assertSame('dititipkan', $ktp->fresh()->status);
+    }
+
+    public function test_terbitkan_tagihan_denda_tidak_melepas_unit_yang_rusak(): void
+    {
+        $order = $this->createOrderWithUnpaidFine();
+        $unit = EquipmentUnit::where('client_id', $this->client->id)->firstOrFail();
+        $unit->update(['status' => 'rusak', 'condition' => 'rusak']);
+
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.returns.process', $order), [
+                'action_type' => 'denda',
+                'late_fee_amount' => 40000,
+            ]);
+
+        $response->assertRedirect(route('admin.returns.index'));
+        $response->assertSessionHas('success');
+
+        $this->assertSame('rusak', $unit->fresh()->status);
+    }
+
     public function test_proses_pengembalian_diblokir_selama_bukti_denda_belum_diverifikasi(): void
     {
         $order = $this->createOrderWithPendingProof();
