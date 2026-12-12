@@ -159,6 +159,7 @@ Route::prefix('admin')->middleware(['admin'])->name('admin.')->group(function ()
     Route::post('/shipments/{order}/delivered', [ShipmentController::class, 'markDelivered'])->name('shipments.delivered');
     Route::get('/returns', [ReturnController::class, 'index'])->name('returns.index');
     Route::post('/returns/{order}/process', [ReturnController::class, 'process'])->name('returns.process');
+    Route::post('/returns/{order}/verify-late-fee', [ReturnController::class, 'verifyLateFee'])->name('returns.verify-late-fee');
     
     Route::get('/condition-checks', [ConditionCheckController::class, 'index'])->name('condition-checks.index');
     Route::post('/condition-checks', [ConditionCheckController::class, 'store'])->name('condition-checks.store');

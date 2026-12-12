@@ -106,6 +106,20 @@ class ReturnController extends Controller
                 'identityGuarantee',
             ]);
 
+            // Bukti bayar denda tidak boleh otomatis dianggap lunas. Admin wajib
+            // memutuskan lewat endpoint verifikasi (terima/tolak) terlebih dahulu.
+            $existingReturn = $order->returnModel;
+            if ($existingReturn
+                && ! empty($existingReturn->late_fee_proof)
+                && in_array($existingReturn->late_fee_status, ['menunggu_verifikasi', 'menunggu_pembayaran'], true)) {
+                DB::rollBack();
+
+                return redirect()->route('admin.returns.index')->with(
+                    'error',
+                    "Bukti pembayaran denda pesanan #{$order->order_number} masih menunggu verifikasi. Gunakan tombol \"Terima Bukti Denda\" atau \"Tolak Bukti Denda\" sebelum menyelesaikan pengembalian."
+                );
+            }
+
             $now = Carbon::now();
             $dueDate = Carbon::parse($order->rental_end_date);
 
@@ -149,22 +163,7 @@ class ReturnController extends Controller
                 $msg = 'Tagihan denda sebesar Rp ' . number_format($lateFeeAmount, 0, ',', '.') . " untuk pesanan #{$order->order_number} berhasil diterbitkan.";
             } else {
                 // Cegah penyelesaian pesanan bila masih ada Kasus Kerusakan yang aktif/belum lunas
-                $hasUnresolvedDamageCase = $order->damageCases->contains(function ($damageCase) {
-                    $caseStatus = strtolower(trim(str_replace(['-', ' '], '_', $damageCase->case_status ?? 'terbuka')));
-                    $paymentStatus = strtolower(trim(str_replace(['-', ' '], '_', $damageCase->payment_status ?? 'belum_dibayar')));
-
-                    if ($caseStatus === 'dibatalkan') {
-                        return false;
-                    }
-
-                    if (in_array($caseStatus, ['selesai', 'lunas'], true) || $paymentStatus === 'lunas') {
-                        return false;
-                    }
-
-                    return true;
-                });
-
-                if ($hasUnresolvedDamageCase) {
+                if ($this->hasUnresolvedDamageCases($order)) {
                     DB::rollBack();
 
                     return redirect()->route('admin.returns.index')->with(
@@ -173,33 +172,14 @@ class ReturnController extends Controller
                     );
                 }
 
-                // Barang kembali normal ATAU denda sudah lunas (termasuk jika customer sudah unggah late_fee_proof) / dimaafkan
-                $return->late_fee_status = (! empty($return->late_fee_proof) || $lateFeeAmount > 0) ? 'lunas' : 'tidak_ada';
+                // Denda dianggap lunas hanya bila admin secara eksplisit menyelesaikan
+                // pengembalian dengan nominal denda (mis. dibayar tunai di toko).
+                $return->late_fee_status = $lateFeeAmount > 0 ? 'lunas' : 'tidak_ada';
                 $return->return_status = 'selesai';
                 $order->status = 'selesai';
 
                 // Kembalikan status unit fisik yang disewa menjadi 'tersedia' (unit rusak/maintenance tetap dikunci)
-                $lockedDamagedUnits = 0;
-                foreach ($order->orderItems as $item) {
-                    foreach ($item->orderItemUnits as $oiu) {
-                        $unit = $oiu->equipmentUnit;
-                        if ($unit) {
-                            if (in_array($unit->status, ['rusak', 'damaged', 'maintenance'], true)) {
-                                $lockedDamagedUnits++;
-                            } else {
-                                $unit->update(['status' => 'tersedia']);
-                            }
-                        }
-                    }
-                }
-
-                // Kembalikan jaminan KTP fisik jika ada dan berstatus dititipkan
-                if ($order->identityGuarantee && $order->identityGuarantee->status === 'dititipkan') {
-                    $order->identityGuarantee->update([
-                        'status' => 'dikembalikan',
-                        'returned_at' => $now,
-                    ]);
-                }
+                $lockedDamagedUnits = $this->finalizeReturn($order, $return, $now);
 
                 $msg = $lockedDamagedUnits > 0
                     ? "Pengembalian pesanan #{$order->order_number} selesai diproses. Catatan: {$lockedDamagedUnits} unit tetap dikunci berstatus Rusak/Maintenance."
@@ -246,6 +226,214 @@ class ReturnController extends Controller
 
             return back()->with('error', 'Terjadi kesalahan sistem saat menyimpan data pengembalian.');
         }
+    }
+
+    /**
+     * Verifikasi bukti pembayaran denda keterlambatan.
+     *
+     * Endpoint ini memisahkan keputusan admin (terima/tolak) dari proses
+     * penyelesaian pengembalian, sehingga bukti apa pun tidak otomatis lunas.
+     */
+    public function verifyLateFee(Request $request, Order $order)
+    {
+        $user = Auth::user();
+        if (! $user) {
+            $user = User::whereNotNull('client_id')->first();
+        }
+        $client = $user?->client;
+
+        if (! $client || $order->client_id !== $client->id) {
+            abort(403, 'Anda tidak berhak mengakses pesanan ini.');
+        }
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:terima,tolak'],
+            'rejection_reason' => ['nullable', 'required_if:decision,tolak', 'string', 'max:500'],
+        ], [
+            'decision.required' => 'Pilih keputusan verifikasi bukti denda.',
+            'decision.in' => 'Keputusan verifikasi tidak valid.',
+            'rejection_reason.required_if' => 'Alasan penolakan wajib diisi agar pelanggan tahu apa yang harus diperbaiki.',
+            'rejection_reason.max' => 'Alasan penolakan maksimal 500 karakter.',
+        ]);
+
+        $order->loadMissing([
+            'orderItems.product',
+            'orderItems.orderItemUnits.equipmentUnit',
+            'returnModel',
+            'damageCases',
+            'identityGuarantee',
+        ]);
+
+        $return = $order->returnModel;
+
+        if (! $return || empty($return->late_fee_proof)) {
+            return redirect()->route('admin.returns.index')->with('error', 'Tidak ada bukti pembayaran denda yang perlu diverifikasi untuk pesanan ini.');
+        }
+
+        if ($return->late_fee_status === 'lunas') {
+            return redirect()->route('admin.returns.index')->with('error', 'Bukti pembayaran denda pesanan ini sudah diverifikasi dan berstatus lunas.');
+        }
+
+        $now = Carbon::now();
+
+        if ($validated['decision'] === 'tolak') {
+            DB::beginTransaction();
+            try {
+                $return->late_fee_status = 'ditolak';
+                $return->late_fee_verified_by = $user->id;
+                $return->late_fee_verified_at = $now;
+                $return->late_fee_rejection_reason = $validated['rejection_reason'];
+                $return->save();
+
+                // Tagihan tetap terbuka agar pelanggan bisa mengunggah bukti baru.
+                $order->status = 'menunggu_pembayaran_denda';
+                $order->save();
+
+                ActivityLog::create([
+                    'client_id'   => $order->client_id,
+                    'user_id'     => $user->id,
+                    'action'      => 'late_fee_rejected',
+                    'module'      => 'returns',
+                    'description' => sprintf(
+                        'Admin %s menolak bukti pembayaran denda pesanan #%s. Alasan: %s',
+                        $user->name ?? '-',
+                        $order->order_number,
+                        $validated['rejection_reason']
+                    ),
+                    'ip_address'  => $request->ip(),
+                    'user_agent'  => $request->userAgent(),
+                ]);
+
+                DB::commit();
+
+                if (class_exists(\App\Events\FineIssued::class)) {
+                    event(new \App\Events\FineIssued($order, (float) $return->late_fee_amount));
+                }
+
+                return redirect()->route('admin.returns.index')->with(
+                    'success',
+                    "Bukti pembayaran denda pesanan #{$order->order_number} ditolak. Pelanggan perlu mengunggah ulang bukti pembayaran."
+                );
+            } catch (\Exception $e) {
+                DB::rollBack();
+                Log::error('Gagal menolak bukti denda', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return back()->with('error', 'Terjadi kesalahan sistem saat menolak bukti pembayaran denda.');
+            }
+        }
+
+        if ($this->hasUnresolvedDamageCases($order)) {
+            return redirect()->route('admin.returns.index')->with(
+                'error',
+                "Pesanan #{$order->order_number} tidak dapat diselesaikan karena masih memiliki Kasus Kerusakan yang belum diselesaikan/dilunasi. Selesaikan atau verifikasi kompensasi di menu Kasus Kerusakan terlebih dahulu."
+            );
+        }
+
+        DB::beginTransaction();
+        try {
+            $return->late_fee_status = 'lunas';
+            $return->late_fee_verified_by = $user->id;
+            $return->late_fee_verified_at = $now;
+            $return->late_fee_rejection_reason = null;
+            $return->return_status = 'selesai';
+
+            $lockedDamagedUnits = $this->finalizeReturn($order, $return, $now);
+
+            $order->status = 'selesai';
+            $order->save();
+            $return->save();
+
+            ActivityLog::create([
+                'client_id'   => $order->client_id,
+                'user_id'     => $user->id,
+                'action'      => 'late_fee_verified',
+                'module'      => 'returns',
+                'description' => sprintf(
+                    'Admin %s menerima bukti pembayaran denda pesanan #%s sebesar Rp %s dan menyelesaikan pengembalian.',
+                    $user->name ?? '-',
+                    $order->order_number,
+                    number_format((float) $return->late_fee_amount, 0, ',', '.')
+                ),
+                'ip_address'  => $request->ip(),
+                'user_agent'  => $request->userAgent(),
+            ]);
+
+            DB::commit();
+
+            if (class_exists(\App\Events\ReturnAccepted::class)) {
+                event(new \App\Events\ReturnAccepted($order));
+            }
+
+            $msg = $lockedDamagedUnits > 0
+                ? "Bukti denda pesanan #{$order->order_number} diterima. Pengembalian selesai, {$lockedDamagedUnits} unit tetap dikunci berstatus Rusak/Maintenance."
+                : "Bukti denda pesanan #{$order->order_number} diterima dan pengembalian telah diselesaikan.";
+
+            return redirect()->route('admin.returns.index')->with('success', $msg);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Gagal memverifikasi bukti denda', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat memverifikasi bukti pembayaran denda.');
+        }
+    }
+
+    /**
+     * Apakah pesanan masih punya kasus kerusakan yang belum selesai/lunas?
+     */
+    private function hasUnresolvedDamageCases(Order $order): bool
+    {
+        return $order->damageCases->contains(function ($damageCase) {
+            $caseStatus = strtolower(trim(str_replace(['-', ' '], '_', $damageCase->case_status ?? 'terbuka')));
+            $paymentStatus = strtolower(trim(str_replace(['-', ' '], '_', $damageCase->payment_status ?? 'belum_dibayar')));
+
+            if ($caseStatus === 'dibatalkan') {
+                return false;
+            }
+
+            if (in_array($caseStatus, ['selesai', 'lunas'], true) || $paymentStatus === 'lunas') {
+                return false;
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Lepas unit fisik yang kembali & kembalikan jaminan KTP fisik.
+     *
+     * @return int Jumlah unit yang tetap dikunci karena rusak/maintenance.
+     */
+    private function finalizeReturn(Order $order, ReturnModel $return, Carbon $now): int
+    {
+        $lockedDamagedUnits = 0;
+
+        foreach ($order->orderItems as $item) {
+            foreach ($item->orderItemUnits as $oiu) {
+                $unit = $oiu->equipmentUnit;
+                if ($unit) {
+                    if (in_array($unit->status, ['rusak', 'damaged', 'maintenance'], true)) {
+                        $lockedDamagedUnits++;
+                    } else {
+                        $unit->update(['status' => 'tersedia']);
+                    }
+                }
+            }
+        }
+
+        if ($order->identityGuarantee && $order->identityGuarantee->status === 'dititipkan') {
+            $order->identityGuarantee->update([
+                'status' => 'dikembalikan',
+                'returned_at' => $now,
+            ]);
+        }
+
+        return $lockedDamagedUnits;
     }
 }
 
