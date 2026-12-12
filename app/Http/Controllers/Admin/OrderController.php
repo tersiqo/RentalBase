@@ -308,17 +308,35 @@ class OrderController extends Controller
 
         return DB::transaction(function () use ($request, $order, $user, $reason) {
             $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+            $previousStatus = $lockedOrder->status;
 
-            // Boleh tolak jika statusnya masih dalam proses verifikasi atau menunggu pembayaran
-            if (! in_array($lockedOrder->status, ['menunggu_konfirmasi', 'menunggu_verifikasi', 'verifikasi', 'menunggu_pembayaran', 'belum_dibayar'])) {
+            // Boleh tolak/batalkan jika masih pra-pengiriman (termasuk siap_kirim / diproses / dikonfirmasi)
+            $cancellableStatuses = [
+                'menunggu_konfirmasi',
+                'menunggu_verifikasi',
+                'verifikasi',
+                'menunggu_pembayaran',
+                'belum_dibayar',
+                'siap_kirim',
+                'diproses',
+                'dikonfirmasi',
+            ];
+
+            if (! in_array($previousStatus, $cancellableStatuses, true)) {
                 return redirect()->route('admin.orders.index')
                     ->with('error', 'Pesanan ini tidak bisa ditolak karena statusnya sudah berubah.');
             }
 
             $actionType = $request->input('action_type');
+            $isReadyToShip = in_array($previousStatus, ['siap_kirim', 'diproses', 'dikonfirmasi'], true);
 
             // Jika admin hanya meminta unggah ulang KTP (tidak membatalkan order)
             if ($actionType === 'request_reupload' || $request->boolean('request_reupload')) {
+                if ($isReadyToShip) {
+                    return redirect()->back()
+                        ->with('error', 'Pesanan yang sudah siap kirim tidak dapat diminta unggah ulang KTP.');
+                }
+
                 if ($lockedOrder->identityGuarantee) {
                     $lockedOrder->identityGuarantee()->lockForUpdate()->first()?->update([
                         'status' => 'ditolak',
@@ -338,7 +356,8 @@ class OrderController extends Controller
                     ->with('success', 'Permintaan unggah ulang identitas untuk pesanan #' . $lockedOrder->order_number . ' telah dikirim ke customer.');
             }
 
-            $isIdentityRejection = ($lockedOrder->status === 'menunggu_konfirmasi');
+            $isIdentityRejection = ($previousStatus === 'menunggu_konfirmasi');
+            $hasVerifiedPayment = $lockedOrder->payments()->where('status', 'terverifikasi')->exists();
 
             if ($isIdentityRejection && $lockedOrder->identityGuarantee) {
                 $lockedOrder->identityGuarantee()->lockForUpdate()->first()?->update([
@@ -349,8 +368,13 @@ class OrderController extends Controller
                     event(new \App\Events\IdentityRejected($lockedOrder));
                 }
             } else {
-                if ($lockedOrder->payments()->exists()) {
-                    $lockedOrder->payments()->whereIn('status', ['menunggu_konfirmasi', 'pending', 'menunggu_verifikasi'])->lockForUpdate()->get()->each(function ($p) use ($user) {
+                $pendingPayments = $lockedOrder->payments()
+                    ->whereIn('status', ['menunggu_konfirmasi', 'pending', 'menunggu_verifikasi'])
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($pendingPayments->isNotEmpty()) {
+                    $pendingPayments->each(function ($p) use ($user) {
                         $p->update([
                             'status' => 'ditolak',
                             'verified_by' => $user?->id,
@@ -362,24 +386,49 @@ class OrderController extends Controller
                 }
             }
 
-            // Kembalikan status unit fisik ke 'tersedia' jika sudah dialokasikan sebelumnya dan tidak aktif di order lain
+            // Lepaskan alokasi unit fisik dan sinkronkan ulang statusnya secara aman
+            $lockedOrder->loadMissing('orderItems.orderItemUnits');
             foreach ($lockedOrder->orderItems as $item) {
                 foreach ($item->orderItemUnits as $oiu) {
                     $unit = EquipmentUnit::where('id', $oiu->equipment_unit_id)->lockForUpdate()->first();
                     $oiu->delete();
-                    if ($unit && ! $unit->isActivelyRented()) {
-                        $unit->update(['status' => 'tersedia']);
+                    if ($unit) {
+                        $unit->syncPhysicalStatus();
                     }
                 }
             }
 
+            $refundStatus = $hasVerifiedPayment ? 'menunggu_refund' : 'tidak_ada';
+
             $lockedOrder->update([
                 'status'              => 'dibatalkan',
                 'cancellation_reason' => $reason,
+                'refund_status'       => $refundStatus,
             ]);
 
+            ActivityLog::create([
+                'client_id'   => $lockedOrder->client_id,
+                'user_id'     => $user?->id,
+                'action'      => $isReadyToShip ? 'order_emergency_cancelled' : 'order_rejected',
+                'module'      => 'orders',
+                'description' => sprintf(
+                    'Pesanan #%s (status sebelumnya: %s) dibatalkan oleh admin (%s). Alasan: %s',
+                    $lockedOrder->order_number,
+                    $previousStatus,
+                    $user?->name ?? 'Admin',
+                    $reason
+                ),
+                'ip_address'  => $request->ip(),
+            ]);
+
+            if (class_exists(\App\Events\OrderCancelled::class)) {
+                event(new \App\Events\OrderCancelled($lockedOrder));
+            }
+
             return redirect()->route('admin.orders.index')
-                ->with('success', 'Pesanan #' . $lockedOrder->order_number . ' telah ditolak.');
+                ->with('success', $isReadyToShip
+                    ? 'Pesanan #' . $lockedOrder->order_number . ' berhasil dibatalkan secara darurat.'
+                    : 'Pesanan #' . $lockedOrder->order_number . ' telah ditolak.');
         });
     }
 

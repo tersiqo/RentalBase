@@ -3,8 +3,10 @@
 namespace Tests\Feature\Admin;
 
 use App\Events\IdentityApproved;
+use App\Events\OrderCancelled;
 use App\Events\OrderConfirmed;
 use App\Events\PaymentVerified;
+use App\Models\OrderItemUnit;
 use App\Jobs\CancelUnpaidOrderJob;
 use App\Models\Category;
 use App\Models\Client;
@@ -489,6 +491,115 @@ class AdminOrderManagementTest extends TestCase
             'id' => $order->id,
             'status' => 'dibatalkan',
             'cancellation_reason' => 'Stok unit kamera sedang dalam perawatan berkala',
+        ]);
+    }
+
+    public function test_admin_can_emergency_cancel_siap_kirim_order_with_verified_payment(): void
+    {
+        Event::fake([OrderCancelled::class]);
+
+        $order = $this->createOrder(['status' => 'siap_kirim']);
+        $orderItem = $order->orderItems()->firstOrFail();
+
+        $paymentMethod = ClientPaymentMethod::create([
+            'client_id' => $this->clientA->id,
+            'bank_name' => 'BCA',
+            'account_number' => '1234567890',
+            'account_holder' => 'Studio A',
+            'is_active' => true,
+        ]);
+
+        $payment = Payment::create([
+            'order_id' => $order->id,
+            'client_payment_method_id' => $paymentMethod->id,
+            'amount' => 900000,
+            'payment_proof' => 'payments/verified.jpg',
+            'status' => 'terverifikasi',
+        ]);
+
+        $unit = EquipmentUnit::create([
+            'client_id' => $this->clientA->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BMPCC-EMG-01',
+            'condition' => 'baik',
+            'status' => 'disewa',
+        ]);
+
+        $allocation = OrderItemUnit::create([
+            'order_item_id' => $orderItem->id,
+            'equipment_unit_id' => $unit->id,
+        ]);
+
+        // Halaman detail menampilkan form pembatalan darurat untuk status siap_kirim
+        $showResponse = $this->actingAs($this->adminA)->get(route('admin.orders.show', $order));
+        $showResponse->assertOk();
+        $showResponse->assertSee('Pembatalan Darurat Pesanan');
+        $showResponse->assertSee('Batalkan Pesanan (Darurat)');
+
+        // Request reupload KTP tidak boleh diizinkan saat pesanan sudah siap_kirim
+        $reuploadResponse = $this->actingAs($this->adminA)->post(route('admin.orders.reject', $order), [
+            'action_type' => 'request_reupload',
+            'cancellation_reason' => 'Minta unggah ulang KTP saat sudah siap kirim.',
+        ]);
+        $reuploadResponse->assertSessionHas('error');
+        $this->assertSame('siap_kirim', $order->fresh()->status);
+
+        // Pembatalan darurat berhasil
+        $reason = 'Unit kamera mendadak bermasalah saat pengecekan akhir sebelum dikirim.';
+        $response = $this->actingAs($this->adminA)->post(route('admin.orders.reject', $order), [
+            'cancellation_reason' => $reason,
+        ]);
+
+        $response->assertRedirect(route('admin.orders.index'));
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'dibatalkan',
+            'cancellation_reason' => $reason,
+            'refund_status' => 'menunggu_refund',
+        ]);
+
+        // Pembayaran yang sudah terverifikasi tidak diubah menjadi ditolak
+        $this->assertDatabaseHas('payments', [
+            'id' => $payment->id,
+            'status' => 'terverifikasi',
+        ]);
+
+        // Unit teralokasi dilepas dan kembali menjadi tersedia
+        $this->assertDatabaseMissing('order_item_units', [
+            'id' => $allocation->id,
+        ]);
+        $this->assertSame('tersedia', $unit->fresh()->status);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'client_id' => $this->clientA->id,
+            'module' => 'orders',
+            'action' => 'order_emergency_cancelled',
+        ]);
+
+        Event::assertDispatched(OrderCancelled::class, function (OrderCancelled $event) use ($order) {
+            return $event->order->id === $order->id;
+        });
+    }
+
+    public function test_emergency_cancel_siap_kirim_without_verified_payment_sets_refund_status_tidak_ada(): void
+    {
+        Event::fake([OrderCancelled::class]);
+
+        $order = $this->createOrder(['status' => 'diproses']);
+
+        $response = $this->actingAs($this->adminA)->post(route('admin.orders.reject', $order), [
+            'cancellation_reason' => 'Pelanggan meminta pembatalan sebelum barang dikirim.',
+        ]);
+
+        $response->assertRedirect(route('admin.orders.index'));
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'dibatalkan',
+            'refund_status' => 'tidak_ada',
         ]);
     }
 }

@@ -452,65 +452,83 @@
     {{-- Kolom Kanan: Dokumen, Status, & Aksi (1/3) --}}
     <div class="xl:col-span-1 space-y-6">
 
-        {{-- Kartu Tindakan Admin (Verifikasi / Konfirmasi) --}}
-        @if(in_array($order->status, ['menunggu_konfirmasi', 'menunggu_verifikasi', 'verifikasi', 'menunggu_pembayaran']))
-            <div id="tindakan-admin" class="bg-white border-2 border-orange-400 rounded-lg shadow-sm p-5" x-data="{ showRejectForm: {{ $errors->has('cancellation_reason') ? 'true' : 'false' }} }">
+        {{-- Kartu Tindakan Admin (Verifikasi / Konfirmasi / Pembatalan Darurat) --}}
+        @php
+            $isPreConfirmAction = in_array($order->status, ['menunggu_konfirmasi', 'menunggu_verifikasi', 'verifikasi', 'menunggu_pembayaran']);
+            $isEmergencyCancellable = in_array($order->status, ['siap_kirim', 'diproses', 'dikonfirmasi']);
+        @endphp
+        @if($isPreConfirmAction || $isEmergencyCancellable)
+            <div id="tindakan-admin" class="bg-white border-2 {{ $isEmergencyCancellable ? 'border-red-300' : 'border-orange-400' }} rounded-lg shadow-sm p-5" x-data="{ showRejectForm: {{ $errors->has('cancellation_reason') ? 'true' : 'false' }} }">
                 <div class="flex items-center gap-2 mb-3">
-                    <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
-                    <h2 class="text-xs font-bold text-orange-600 uppercase tracking-wider">Tindakan Admin</h2>
+                    <span class="w-2.5 h-2.5 rounded-full {{ $isEmergencyCancellable ? 'bg-red-500' : 'bg-orange-500' }}"></span>
+                    <h2 class="text-xs font-bold {{ $isEmergencyCancellable ? 'text-red-600' : 'text-orange-600' }} uppercase tracking-wider">
+                        {{ $isEmergencyCancellable ? 'Pembatalan Darurat Pesanan' : 'Tindakan Admin' }}
+                    </h2>
                 </div>
                 <p class="text-xs text-gray-500 mb-4 leading-relaxed">
-                    Periksa foto KTP dan bukti pembayaran di bawah sebelum menyetujui pesanan ini.
+                    @if($isEmergencyCancellable)
+                        Gunakan opsi ini jika terjadi kendala mendesak sebelum pengiriman (misal unit mendadak rusak atau pembatalan oleh pelanggan).
+                    @else
+                        Periksa foto KTP dan bukti pembayaran di bawah sebelum menyetujui pesanan ini.
+                    @endif
                 </p>
 
-                {{-- Tombol Aksi Terima --}}
+                {{-- Tombol Aksi Terima / Pemicu Pembatalan --}}
                 <div x-show="!showRejectForm" class="space-y-2.5">
-                    <form action="{{ route('admin.orders.confirm', $order->id) }}" method="POST" class="space-y-2">
-                        @csrf
-                        @if($order->latestPayment)
-                            <button type="submit"
-                                    class="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                <span>Konfirmasi Pesanan</span>
-                            </button>
-                        @elseif($order->status === 'menunggu_konfirmasi')
-                            <button type="submit"
-                                    class="w-full px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
-                                <span>Setujui Identitas &amp; Minta Bayar</span>
-                            </button>
-                            <button type="submit" name="direct_ready" value="1"
-                                    class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer"
-                                    title="Gunakan ini jika customer sudah lunas tunai di tempat">
-                                <span>Konfirmasi Langsung Lunas (Siap Kirim)</span>
-                            </button>
-                        @else
-                            <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 leading-relaxed">
-                                <span class="font-bold block mb-0.5">Menunggu Bukti Pembayaran</span>
-                                Customer belum mengunggah struk transfer. Tombol verifikasi akan aktif setelah bukti diunggah.
-                            </div>
-                            <button type="submit" name="direct_ready" value="1"
-                                    class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                                    title="Gunakan hanya jika customer membayar tunai langsung di tempat">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                <span>Konfirmasi Lunas Tunai (Siap Kirim)</span>
+                    @if($isPreConfirmAction)
+                        <form action="{{ route('admin.orders.confirm', $order->id) }}" method="POST" class="space-y-2">
+                            @csrf
+                            @if($order->latestPayment)
+                                <button type="submit"
+                                        class="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                    <span>Konfirmasi Pesanan</span>
+                                </button>
+                            @elseif($order->status === 'menunggu_konfirmasi')
+                                <button type="submit"
+                                        class="w-full px-4 py-2.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <span>Setujui Identitas &amp; Minta Bayar</span>
+                                </button>
+                                <button type="submit" name="direct_ready" value="1"
+                                        class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+                                        title="Gunakan ini jika customer sudah lunas tunai di tempat">
+                                    <span>Konfirmasi Langsung Lunas (Siap Kirim)</span>
+                                </button>
+                            @else
+                                <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 leading-relaxed">
+                                    <span class="font-bold block mb-0.5">Menunggu Bukti Pembayaran</span>
+                                    Customer belum mengunggah struk transfer. Tombol verifikasi akan aktif setelah bukti diunggah.
+                                </div>
+                                <button type="submit" name="direct_ready" value="1"
+                                        class="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                        title="Gunakan hanya jika customer membayar tunai langsung di tempat">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                    <span>Konfirmasi Lunas Tunai (Siap Kirim)</span>
+                                </button>
+                            @endif
+                        </form>
+
+                        {{-- Tombol Khusus Minta Unggah Ulang KTP (Ketika identitas belum diverifikasi) --}}
+                        @if($order->identityGuarantee && $order->identityGuarantee->status !== 'diverifikasi')
+                            <button type="button" @click="openReuploadModal = true"
+                                    class="w-full px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition shadow-xs flex items-center justify-center gap-2 cursor-pointer">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                <span>Minta Unggah Ulang KTP (Foto Buram)</span>
                             </button>
                         @endif
-                    </form>
-
-                    {{-- Tombol Khusus Minta Unggah Ulang KTP (Ketika identitas belum diverifikasi) --}}
-                    @if($order->identityGuarantee && $order->identityGuarantee->status !== 'diverifikasi')
-                        <button type="button" @click="openReuploadModal = true"
-                                class="w-full px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition shadow-xs flex items-center justify-center gap-2 cursor-pointer">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                            <span>Minta Unggah Ulang KTP (Foto Buram)</span>
-                        </button>
                     @endif
 
                     <button @click="showRejectForm = true"
                             type="button"
                             class="w-full px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-semibold rounded-md transition cursor-pointer flex items-center justify-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        <span>Tolak &amp; Batalkan Pesanan Permanen</span>
+                        <span>
+                            @if($isEmergencyCancellable)
+                                Batalkan Pesanan (Darurat)
+                            @else
+                                Tolak &amp; Batalkan Pesanan Permanen
+                            @endif
+                        </span>
                     </button>
                 </div>
 
