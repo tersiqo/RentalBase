@@ -148,10 +148,10 @@ class OrderController extends Controller
             'shipment',
         ]);
 
-        // Ambil daftar unit fisik milik toko ini yang tidak rusak/maintenance
+        // Ambil daftar unit fisik milik toko ini yang layak sewa (status & kondisi baik)
         // dan lolos pengecekan ketersediaan kalender untuk periode pesanan ini
         $availableUnits = EquipmentUnit::where('client_id', $client->id)
-            ->whereNotIn('status', ['rusak', 'maintenance'])
+            ->allocatable()
             ->with('product')
             ->get()
             ->filter(function ($u) use ($order) {
@@ -411,6 +411,11 @@ class OrderController extends Controller
                 return redirect()->back()->with('error', 'Kebutuhan unit untuk item ini sudah terpenuhi.');
             }
 
+            // Guard kondisi & status kelayakan sewa unit fisik
+            if (! $unit->isAllocatable()) {
+                return redirect()->back()->with('error', 'Maaf, unit yang dipilih sedang rusak atau tidak layak sewa untuk dialokasikan.');
+            }
+
             // Pessimistic Locking & Overlap Rentang Tanggal Sewa Check:
             $isAvailable = $unit->isAvailableForPeriod($lockedOrder->rental_start_date, $lockedOrder->rental_end_date, $lockedOrder->id);
 
@@ -525,7 +530,7 @@ class OrderController extends Controller
         $manualProducts = Product::where('client_id', $clientId)
             ->where('status', 'aktif')
             ->withCount(['units as available_units_count' => function ($q) {
-                $q->whereNotIn('status', ['rusak', 'maintenance']);
+                $q->allocatable();
             }])
             ->orderBy('name')
             ->get(['id', 'name', 'rental_price_per_day']);
