@@ -67,7 +67,7 @@
                 
                 {{-- Stock Badge (Top Left) --}}
                 @php
-                    $totalUsableUnits = $product->units()->whereNotIn('status', ['rusak', 'maintenance'])->count();
+                    $totalUsableUnits = $product->units()->allocatable()->count();
                     $availToday = $product->available_units_count ?? $product->getAvailableUnitsForPeriod();
                 @endphp
                 @if($availToday > 0)

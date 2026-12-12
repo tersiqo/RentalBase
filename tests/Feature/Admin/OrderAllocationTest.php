@@ -340,4 +340,100 @@ class OrderAllocationTest extends TestCase
         $deallocateResponse->assertSessionHas('success');
         $this->assertDatabaseMissing('order_item_units', ['id' => $allocation->id]);
     }
+
+    public function test_rusak_berat_unit_with_tersedia_status_is_hidden_from_dropdown_and_rejected_on_allocate(): void
+    {
+        $this->withoutVite();
+
+        $heavyDamagedUnit = EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-RUSAK-BERAT',
+            'status' => 'tersedia',
+            'condition' => 'rusak_berat',
+        ]);
+
+        $lightDamagedUnit = EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-RUSAK-RINGAN',
+            'status' => 'tersedia',
+            'condition' => 'rusak_ringan',
+        ]);
+
+        $unavailableStatusUnit = EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-NONAKTIF',
+            'status' => 'tidak_tersedia',
+            'condition' => 'baik',
+        ]);
+
+        // Dropdown detail pesanan hanya menampilkan unit layak sewa
+        $showResponse = $this->actingAs($this->admin)->get(route('admin.orders.show', $this->order->id));
+        $showResponse->assertOk();
+        $showResponse->assertSee($this->unit->unit_code);
+        $showResponse->assertDontSee($heavyDamagedUnit->unit_code);
+        $showResponse->assertDontSee($lightDamagedUnit->unit_code);
+        $showResponse->assertDontSee($unavailableStatusUnit->unit_code);
+
+        // Tembak langsung POST allocate untuk unit rusak_berat / rusak_ringan / tidak_tersedia harus ditolak
+        foreach ([$heavyDamagedUnit, $lightDamagedUnit, $unavailableStatusUnit] as $unfitUnit) {
+            $postResponse = $this->actingAs($this->admin)->post(route('admin.orders.allocate', $this->order->id), [
+                'order_item_id' => $this->orderItem->id,
+                'equipment_unit_id' => $unfitUnit->id,
+            ]);
+
+            $postResponse->assertSessionHas('error');
+            $this->assertDatabaseMissing('order_item_units', [
+                'order_item_id' => $this->orderItem->id,
+                'equipment_unit_id' => $unfitUnit->id,
+            ]);
+            $this->assertFalse(
+                $unfitUnit->fresh()->isAvailableForPeriod($this->order->rental_start_date, $this->order->rental_end_date, $this->order->id)
+            );
+        }
+    }
+
+    public function test_stock_counts_exclude_non_allocatable_units(): void
+    {
+        EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-RB',
+            'status' => 'tersedia',
+            'condition' => 'rusak_berat',
+        ]);
+
+        EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-RR',
+            'status' => 'tersedia',
+            'condition' => 'rusak_ringan',
+        ]);
+
+        EquipmentUnit::create([
+            'client_id' => $this->client->id,
+            'product_id' => $this->product->id,
+            'unit_code' => 'BBR-NUNA-LOST',
+            'status' => 'lost',
+            'condition' => 'baik',
+        ]);
+
+        // Hanya 1 unit layak sewa ($this->unit), dan $this->order sudah memesan 1 unit pada periode besok..+3 hari
+        $this->assertSame(
+            0,
+            $this->product->getAvailableUnitsForPeriod($this->order->rental_start_date, $this->order->rental_end_date)
+        );
+        $this->assertSame(
+            1,
+            $this->product->getAvailableUnitsForPeriod(now()->addDays(10), now()->addDays(12))
+        );
+
+        $modalData = \App\Http\Controllers\Admin\OrderController::getManualOrderModalData($this->client->id);
+        $modalProduct = $modalData['manualProducts']->firstWhere('id', $this->product->id);
+        $this->assertNotNull($modalProduct);
+        $this->assertSame(1, (int) $modalProduct->available_units_count);
+    }
 }

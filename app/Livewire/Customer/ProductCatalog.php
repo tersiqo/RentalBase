@@ -296,7 +296,7 @@ class ProductCatalog extends Component
 
         $productsQuery->select('products.*')
             ->withCount(['units as total_units_count' => function ($query) {
-                $query->whereNotIn('status', ['rusak', 'maintenance']);
+                $query->allocatable();
             }])
             ->selectRaw('(
                 SELECT COALESCE(SUM(oi.quantity), 0)
@@ -310,11 +310,14 @@ class ProductCatalog extends Component
             ) as booked_units_count', [$end, $start]);
 
         if ($this->availableOnly) {
-            $productsQuery->whereRaw('(
-                (SELECT COUNT(*) FROM equipment_units eu WHERE eu.product_id = products.id AND eu.status NOT IN (\'rusak\', \'maintenance\'))
+            $nonAllocatableStatuses = \App\Models\EquipmentUnit::NON_ALLOCATABLE_STATUSES;
+            $statusPlaceholders = implode(', ', array_fill(0, count($nonAllocatableStatuses), '?'));
+
+            $productsQuery->whereRaw("(
+                (SELECT COUNT(*) FROM equipment_units eu WHERE eu.product_id = products.id AND eu.status NOT IN ({$statusPlaceholders}) AND eu.condition = 'baik')
                 -
-                (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = products.id AND o.client_id = products.client_id AND o.status NOT IN (\'batal\', \'dibatalkan\', \'ditolak\', \'selesai\') AND o.rental_start_date <= ? AND o.rental_end_date >= ?)
-            ) > 0', [$end, $start]);
+                (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = products.id AND o.client_id = products.client_id AND o.status NOT IN ('batal', 'dibatalkan', 'ditolak', 'selesai') AND o.rental_start_date <= ? AND o.rental_end_date >= ?)
+            ) > 0", array_merge($nonAllocatableStatuses, [$end, $start]));
         }
 
         if ($this->search) {
