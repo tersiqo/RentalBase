@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ReturnProcessRequest;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\ReturnModel;
 use App\Models\ActivityLog;
 use App\Models\User;
@@ -187,6 +188,12 @@ class ReturnController extends Controller
                 // Kembalikan status unit fisik yang disewa menjadi 'tersedia' (unit rusak/maintenance tetap dikunci)
                 $lockedDamagedUnits = $this->finalizeReturn($order, $return, $now);
 
+                if ($lateFeeAmount > 0) {
+                    // Denda dibayar tunai di kasir: catat juga ke pembukuan payments
+                    // agar uang denda masuk arus kas resmi toko.
+                    $this->recordLateFeePayment($order, $return, null, $user);
+                }
+
                 $msg = $lockedDamagedUnits > 0
                     ? "Pengembalian pesanan #{$order->order_number} selesai diproses. Catatan: {$lockedDamagedUnits} unit tetap dikunci berstatus Rusak/Maintenance."
                     : "Pengembalian pesanan #{$order->order_number} selesai diproses dan status unit telah diperbarui.";
@@ -348,6 +355,9 @@ class ReturnController extends Controller
 
             $lockedDamagedUnits = $this->finalizeReturn($order, $return, $now);
 
+            // Catat denda yang dibayar via bukti transfer ke tabel payments.
+            $this->recordLateFeePayment($order, $return, $return->late_fee_proof, $user);
+
             $order->status = 'selesai';
             $order->save();
             $return->save();
@@ -408,6 +418,42 @@ class ReturnController extends Controller
 
             return true;
         });
+    }
+
+    /**
+     * Catat pembayaran denda keterlambatan ke tabel payments.
+     *
+     * Denda tunai tidak punya metode transfer maupun file bukti, jadi kedua
+     * kolom itu dibiarkan null. Aman dipanggil berulang (idempoten per order).
+     */
+    private function recordLateFeePayment(Order $order, ReturnModel $return, ?string $proofPath, User $user): ?Payment
+    {
+        $amount = (float) ($return->late_fee_amount ?? 0);
+
+        if ($amount <= 0) {
+            return null;
+        }
+
+        $now = Carbon::now();
+
+        $payment = Payment::firstOrNew([
+            'order_id'     => $order->id,
+            'payment_type' => 'late_fee',
+        ]);
+
+        $payment->client_payment_method_id = null;
+        $payment->amount = $amount;
+        $payment->payment_proof = $proofPath;
+        $payment->status = 'terverifikasi';
+        $payment->notes = $proofPath
+            ? "Denda keterlambatan pesanan #{$order->order_number} (bukti transfer diverifikasi admin)"
+            : "Denda keterlambatan tunai pesanan #{$order->order_number} (diterima kasir)";
+        $payment->verified_by = $user->id;
+        $payment->paid_at = $payment->paid_at ?? $now;
+        $payment->verified_at = $now;
+        $payment->save();
+
+        return $payment;
     }
 
     /**

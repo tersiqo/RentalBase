@@ -177,7 +177,7 @@ class OrderController extends Controller
             ? \App\Models\ClientPaymentMethod::find($order->latestPayment->client_payment_method_id)
             : null;
 
-        $isManualCashOrder = $order->payments->isEmpty()
+        $isManualCashOrder = $order->payments->where('payment_type', 'rental')->isEmpty()
             && in_array($order->status, ['siap_kirim', 'diproses', 'dikonfirmasi', 'dikirim', 'sedang_disewa', 'dikembalikan', 'menunggu_pembayaran_denda', 'selesai'], true)
             && ActivityLog::where('client_id', $order->client_id)
                 ->where('action', 'manual_order_created')
