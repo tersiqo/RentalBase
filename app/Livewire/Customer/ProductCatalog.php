@@ -8,6 +8,7 @@ use Livewire\Attributes\On;
 use Livewire\Attributes\Computed;
 use App\Models\Product;
 use App\Models\Order;
+use App\Services\CartService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 
@@ -61,7 +62,18 @@ class ProductCatalog extends Component
     }
 
     public function updatedSearch() { $this->resetPage(); }
-    public function updatedSelectedCategory() { $this->resetPage(); }
+
+    public function updatedSelectedCategory()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
+
+    public function clearSearch()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
     public function updatedAvailableOnly() { $this->resetPage(); }
     public function updatedMinPrice() { $this->resetPage(); }
     public function updatedMaxPrice() { $this->resetPage(); }
@@ -164,7 +176,7 @@ class ProductCatalog extends Component
         $maxUnits = $this->modalProduct->getAvailableUnitsForPeriod($start, $end);
         $this->modalAvailableUnits = $maxUnits;
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         $hash = md5($this->modalProduct->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
         $existingQty = isset($cart[$hash]) ? (int) $cart[$hash]['quantity'] : 0;
 
@@ -201,7 +213,7 @@ class ProductCatalog extends Component
             ];
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->dispatch('cart-updated');
         $this->showModal = false;
 
@@ -232,7 +244,7 @@ class ProductCatalog extends Component
         $subtotal = $product->rental_price_per_day * $durationDays;
 
         $availableUnits = $product->getAvailableUnitsForPeriod($start, $end);
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         $hash = md5($product->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
         $currentQty = isset($cart[$hash]) ? (int) $cart[$hash]['quantity'] : 0;
 
@@ -261,7 +273,7 @@ class ProductCatalog extends Component
             ];
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->dispatch('cart-updated');
 
         $periodStr = $start->translatedFormat('d M') . ' - ' . $end->translatedFormat('d M Y');
@@ -306,10 +318,11 @@ class ProductCatalog extends Component
         }
 
         if ($this->search) {
-            $productsQuery->where(function($query) {
-                $query->where('name', 'ilike', '%' . $this->search . '%')
-                      ->orWhereHas('category', function($q) {
-                          $q->where('name', 'ilike', '%' . $this->search . '%');
+            $likeOperator = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $productsQuery->where(function($query) use ($likeOperator) {
+                $query->where('name', $likeOperator, '%' . $this->search . '%')
+                      ->orWhereHas('category', function($q) use ($likeOperator) {
+                          $q->where('name', $likeOperator, '%' . $this->search . '%');
                       });
             });
         }

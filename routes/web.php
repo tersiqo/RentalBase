@@ -124,6 +124,11 @@ Route::middleware(['auth'])->group(function () {
         ->name('customer.checkout');
     Route::post('/client/{subdomain}/checkout', [CustomerCheckoutController::class, 'store'])
         ->name('customer.checkout.store');
+    Route::post('/client/{subdomain}/checkout/temp-identity', [CustomerCheckoutController::class, 'uploadTempIdentity'])
+        ->name('customer.checkout.temp-identity.upload');
+    Route::delete('/client/{subdomain}/checkout/temp-identity/{type}', [CustomerCheckoutController::class, 'removeTempIdentity'])
+        ->whereIn('type', ['ktp', 'selfie'])
+        ->name('customer.checkout.temp-identity.remove');
     Route::get('/client/{subdomain}/checkout/{product}', [CustomerCheckoutController::class, 'direct'])
         ->name('customer.checkout.direct');
     Route::get('/client/{subdomain}/notifications', [\App\Http\Controllers\Customer\NotificationController::class, 'index'])

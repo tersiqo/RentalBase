@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\CartService;
 use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -24,6 +25,9 @@ use Illuminate\Validation\Rule;
 
 class CustomerCheckoutController extends Controller
 {
+    public const OPERATING_OPEN_TIME = '08:00';
+    public const OPERATING_CLOSE_TIME = '21:00';
+
     public function create(Request $request, string $subdomain)
     {
         if (Auth::check() && Auth::user()?->role !== 'customer') {
@@ -34,7 +38,7 @@ class CustomerCheckoutController extends Controller
         $client = $this->resolveClient($subdomain);
         $client->loadMissing(['tenantProfile', 'primaryAdmin']);
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
 
         // Filter item keranjang khusus milik tenant ini
         $cart = collect($cart)->filter(function ($item) use ($client) {
@@ -101,6 +105,12 @@ class CustomerCheckoutController extends Controller
             ? IdentityGuarantee::where('customer_id', $user->id)->latest('id')->first()
             : null;
 
+        $disk = \App\Services\StorageHelper::disk();
+        $tempKtpPath = $this->getValidTempIdentityPath($client->id, 'ktp', $user?->id, $disk);
+        $tempSelfiePath = $this->getValidTempIdentityPath($client->id, 'selfie', $user?->id, $disk);
+        $tempKtpUrl = $tempKtpPath ? storage_url($tempKtpPath) : null;
+        $tempSelfieUrl = $tempSelfiePath ? storage_url($tempSelfiePath) : null;
+
         return view('customer.checkout', compact(
             'client',
             'items',
@@ -108,7 +118,9 @@ class CustomerCheckoutController extends Controller
             'total',
             'profileAddress',
             'lastOrderAddress',
-            'lastIdentity'
+            'lastIdentity',
+            'tempKtpUrl',
+            'tempSelfieUrl'
         ));
     }
 
@@ -150,7 +162,7 @@ class CustomerCheckoutController extends Controller
 
         $hash = md5($product->id.$start->format('Y-m-d').$end->format('Y-m-d'));
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
 
         $durationDays = max(1, (int) $start->diffInDays($end));
 
@@ -169,7 +181,7 @@ class CustomerCheckoutController extends Controller
             'subtotal' => $product->rental_price_per_day * $durationDays,
         ];
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         session()->put('checkout_items', [$hash]);
 
         return redirect()->route('customer.checkout', ['subdomain' => $subdomain]);
@@ -201,6 +213,28 @@ class CustomerCheckoutController extends Controller
 
         $canReuseIdentity = $useExistingIdentity && $lastIdentity && ! empty($docFile) && ! empty($faceFile);
 
+        $disk = \App\Services\StorageHelper::disk();
+        $tempKtpPath = $this->getValidTempIdentityPath($client->id, 'ktp', $user?->id, $disk);
+        $tempSelfiePath = $this->getValidTempIdentityPath($client->id, 'selfie', $user?->id, $disk);
+
+        // Jika pengguna baru mengunggah file pada submit ini, simpan sementara agar tidak hilang saat validasi field lain gagal
+        if ($user && $request->hasFile('identity_document_image') && $request->file('identity_document_image')->isValid()) {
+            $ktpMime = (string) $request->file('identity_document_image')->getMimeType();
+            if (in_array($ktpMime, ['image/jpeg', 'image/png', 'image/jpg'], true) && $request->file('identity_document_image')->getSize() <= 2048 * 1024) {
+                $tempKtpPath = $this->storeTempIdentityFile($request->file('identity_document_image'), $client->id, 'ktp', $user->id, $disk);
+            }
+        }
+
+        if ($user && $request->hasFile('face_image') && $request->file('face_image')->isValid()) {
+            $selfieMime = (string) $request->file('face_image')->getMimeType();
+            if (in_array($selfieMime, ['image/jpeg', 'image/png', 'image/jpg'], true) && $request->file('face_image')->getSize() <= 2048 * 1024) {
+                $tempSelfiePath = $this->storeTempIdentityFile($request->file('face_image'), $client->id, 'selfie', $user->id, $disk);
+            }
+        }
+
+        $hasTempKtp = ! empty($tempKtpPath);
+        $hasTempSelfie = ! empty($tempSelfiePath);
+
         if ($canReuseIdentity) {
             if (! $request->filled('full_name') && ! empty($lastIdentity->full_name)) {
                 $request->merge(['full_name' => $lastIdentity->full_name]);
@@ -225,10 +259,10 @@ class CustomerCheckoutController extends Controller
             'whatsapp_number' => 'nullable|string|max:30',
             'save_address_to_profile' => 'nullable',
             'full_name' => 'required|string|max:255',
-            'identity_number' => 'required|string|min:8|max:30',
+            'identity_number' => ['required', 'digits:16'],
             'identity_address' => 'required|string|min:10',
-            'identity_document_image' => $canReuseIdentity ? 'nullable|image|mimes:jpeg,png,jpg|max:2048' : 'required|image|mimes:jpeg,png,jpg|max:2048',
-            'face_image' => $canReuseIdentity ? 'nullable|image|mimes:jpeg,png,jpg|max:2048' : 'required|image|mimes:jpeg,png,jpg|max:2048',
+            'identity_document_image' => ($canReuseIdentity || $hasTempKtp) ? 'nullable|image|mimes:jpeg,png,jpg|max:2048' : 'required|image|mimes:jpeg,png,jpg|max:2048',
+            'face_image' => ($canReuseIdentity || $hasTempSelfie) ? 'nullable|image|mimes:jpeg,png,jpg|max:2048' : 'required|image|mimes:jpeg,png,jpg|max:2048',
             'terms' => 'required|accepted',
             'pdp_agreement' => $request->has('pdp_agreement') ? 'required|accepted' : 'nullable',
         ], [
@@ -245,7 +279,7 @@ class CustomerCheckoutController extends Controller
             'shipping_method.in' => 'Metode penerimaan tidak valid.',
             'full_name.required' => 'Nama lengkap sesuai KTP wajib diisi.',
             'identity_number.required' => 'Nomor KTP / NIK wajib diisi.',
-            'identity_number.min' => 'Nomor KTP minimal 8 digit.',
+            'identity_number.digits' => 'Nomor KTP / NIK wajib terdiri dari tepat 16 digit angka.',
             'identity_address.required' => 'Alamat sesuai KTP wajib diisi.',
             'identity_address.min' => 'Alamat sesuai KTP minimal 10 karakter.',
             'identity_document_image.required' => 'Foto KTP wajib diunggah.',
@@ -255,6 +289,15 @@ class CustomerCheckoutController extends Controller
             'terms.accepted' => 'Anda harus menyetujui ketentuan dan jaminan sewa.',
             'pdp_agreement.accepted' => 'Anda harus menyetujui pemrosesan data identitas sesuai ketentuan UU Perlindungan Data Pribadi (UU PDP).',
         ]);
+
+        if ($request->filled('rental_time')) {
+            $timeValue = (string) $request->input('rental_time');
+            if ($timeValue < self::OPERATING_OPEN_TIME || $timeValue > self::OPERATING_CLOSE_TIME) {
+                return back()->withErrors([
+                    'rental_time' => 'Jam pengambilan/pengiriman harus berada dalam jam operasional toko (' . self::OPERATING_OPEN_TIME . ' - ' . self::OPERATING_CLOSE_TIME . ' WIB).',
+                ])->withInput();
+            }
+        }
 
         $startDay = Carbon::parse($request->start_date)->startOfDay();
         if ($startDay->isToday() && $request->filled('rental_time')) {
@@ -267,7 +310,7 @@ class CustomerCheckoutController extends Controller
             }
         }
 
-        $rawCart = session()->get('cart', []);
+        $rawCart = CartService::getCart();
         $cart = collect($rawCart)->filter(function ($item) use ($client) {
             if (isset($item['client_id'])) {
                 return (int) $item['client_id'] === (int) $client->id;
@@ -370,18 +413,26 @@ class CustomerCheckoutController extends Controller
 
             if ($canReuseIdentity && ! $request->hasFile('identity_document_image')) {
                 $docPath = $docFile;
-            } else {
+            } elseif ($request->hasFile('identity_document_image')) {
                 $docPath = $this->storeWatermarkedKtp(
                     $request->file('identity_document_image'),
                     $client->business_name,
                     $disk
                 );
+            } elseif ($hasTempKtp) {
+                $docPath = $this->finalizeTempKtp($tempKtpPath, $client->business_name, $disk);
+            } else {
+                throw new \RuntimeException('Foto KTP tidak ditemukan.');
             }
 
             if ($canReuseIdentity && ! $request->hasFile('face_image')) {
                 $facePath = $faceFile;
-            } else {
+            } elseif ($request->hasFile('face_image')) {
                 $facePath = $request->file('face_image')->store('identity_guarantees', $disk);
+            } elseif ($hasTempSelfie) {
+                $facePath = $this->finalizeTempSelfie($tempSelfiePath, $disk);
+            } else {
+                throw new \RuntimeException('Foto swafoto tidak ditemukan.');
             }
 
             do {
@@ -462,15 +513,228 @@ class CustomerCheckoutController extends Controller
         }
 
         // Remove processed items from cart
-        $globalCart = session()->get('cart', []);
+        $globalCart = CartService::getCart();
         foreach ($selectedHashes as $hash) {
             unset($globalCart[$hash]);
         }
-        session()->put('cart', $globalCart);
+        CartService::putCart($globalCart);
         session()->forget('checkout_items');
+        $this->clearTempIdentitySession($client->id, $disk);
 
         return redirect()->route('customer.orders.show', $order->id)
             ->with('success', 'Pesanan #'.$orderNumber.' berhasil dibuat! Silakan selesaikan pembayaran di bawah ini.');
+    }
+
+    /**
+     * Unggah file KTP/Selfie ke penyimpanan sementara agar tidak hilang saat refresh atau gagal validasi.
+     */
+    public function uploadTempIdentity(Request $request, string $subdomain)
+    {
+        if (Auth::check() && Auth::user()?->role !== 'customer') {
+            return response()->json(['message' => 'Hanya akun Customer yang diizinkan.'], 403);
+        }
+
+        $client = $this->resolveClient($subdomain);
+        $user = Auth::user();
+
+        $validated = $request->validate([
+            'type' => ['required', Rule::in(['ktp', 'selfie'])],
+            'file' => 'required|image|mimes:jpeg,png,jpg|max:2048',
+        ], [
+            'file.required' => 'File gambar wajib dipilih.',
+            'file.image' => 'File harus berupa gambar valid.',
+            'file.mimes' => 'Format gambar harus JPG atau PNG.',
+            'file.max' => 'Ukuran file maksimal 2MB.',
+        ]);
+
+        $disk = \App\Services\StorageHelper::disk();
+        $path = $this->storeTempIdentityFile($request->file('file'), $client->id, $validated['type'], $user->id, $disk);
+
+        return response()->json([
+            'ok' => true,
+            'type' => $validated['type'],
+            'preview_url' => storage_url($path),
+        ]);
+    }
+
+    /**
+     * Hapus file KTP/Selfie sementara dari session & storage.
+     */
+    public function removeTempIdentity(string $subdomain, string $type)
+    {
+        if (! in_array($type, ['ktp', 'selfie'], true)) {
+            return response()->json(['message' => 'Tipe dokumen tidak valid.'], 422);
+        }
+
+        $client = $this->resolveClient($subdomain);
+        $user = Auth::user();
+        $disk = \App\Services\StorageHelper::disk();
+
+        $existingPath = $this->getValidTempIdentityPath($client->id, $type, $user?->id, $disk);
+        if ($existingPath && Storage::disk($disk)->exists($existingPath)) {
+            Storage::disk($disk)->delete($existingPath);
+        }
+
+        session()->forget("checkout_temp_identity.{$client->id}.{$type}");
+
+        return response()->json(['ok' => true]);
+    }
+
+    protected function storeTempIdentityFile(UploadedFile $file, int $clientId, string $type, int $userId, string $disk): string
+    {
+        $sessionKey = "checkout_temp_identity.{$clientId}.{$type}";
+        $previousPath = $this->getValidTempIdentityPath($clientId, $type, $userId, $disk);
+
+        if ($previousPath && Storage::disk($disk)->exists($previousPath)) {
+            Storage::disk($disk)->delete($previousPath);
+        }
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        if (! in_array($extension, ['jpg', 'jpeg', 'png'], true)) {
+            $extension = 'jpg';
+        }
+
+        $path = "temp_identity_guarantees/{$userId}/" . Str::uuid()->toString() . ".{$extension}";
+        Storage::disk($disk)->putFileAs(
+            "temp_identity_guarantees/{$userId}",
+            $file,
+            basename($path)
+        );
+
+        session()->put($sessionKey, $path);
+
+        return $path;
+    }
+
+    protected function getValidTempIdentityPath(int $clientId, string $type, ?int $userId, string $disk): ?string
+    {
+        if (! $userId) {
+            return null;
+        }
+
+        $path = session()->get("checkout_temp_identity.{$clientId}.{$type}");
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        $expectedPrefix = "temp_identity_guarantees/{$userId}/";
+        if (! str_starts_with($path, $expectedPrefix) || str_contains($path, '..')) {
+            return null;
+        }
+
+        if (! Storage::disk($disk)->exists($path)) {
+            session()->forget("checkout_temp_identity.{$clientId}.{$type}");
+
+            return null;
+        }
+
+        return $path;
+    }
+
+    protected function finalizeTempKtp(string $tempPath, string $storeName, string $disk): string
+    {
+        $bytes = Storage::disk($disk)->get($tempPath);
+        $extension = strtolower(pathinfo($tempPath, PATHINFO_EXTENSION) ?: 'jpg');
+        $finalPath = 'identity_guarantees/' . Str::random(40) . '.' . $extension;
+
+        $watermarked = $this->applyKtpWatermarkToBytes($bytes, $extension, $storeName);
+        Storage::disk($disk)->put($finalPath, $watermarked ?: $bytes);
+
+        return $finalPath;
+    }
+
+    protected function finalizeTempSelfie(string $tempPath, string $disk): string
+    {
+        $extension = strtolower(pathinfo($tempPath, PATHINFO_EXTENSION) ?: 'jpg');
+        $finalPath = 'identity_guarantees/' . Str::random(40) . '.' . $extension;
+        Storage::disk($disk)->put($finalPath, Storage::disk($disk)->get($tempPath));
+
+        return $finalPath;
+    }
+
+    protected function clearTempIdentitySession(int $clientId, string $disk): void
+    {
+        $userId = Auth::id();
+        foreach (['ktp', 'selfie'] as $type) {
+            $path = $this->getValidTempIdentityPath($clientId, $type, $userId, $disk);
+            if ($path && Storage::disk($disk)->exists($path)) {
+                Storage::disk($disk)->delete($path);
+            }
+        }
+        session()->forget("checkout_temp_identity.{$clientId}");
+    }
+
+    protected function applyKtpWatermarkToBytes(string $imageContent, string $extension, string $storeName): ?string
+    {
+        if (! extension_loaded('gd') || $imageContent === '') {
+            return null;
+        }
+
+        try {
+            $image = @imagecreatefromstring($imageContent);
+            if (! $image) {
+                return null;
+            }
+
+            $width = imagesx($image);
+            $height = imagesy($image);
+
+            $cleanStoreName = strtoupper(trim($storeName));
+            $watermarkText = 'HANYA UNTUK VERIFIKASI SEWA DI '.$cleanStoreName;
+            $subText = 'RENTALBASE • UU PDP NO. 27/2022 • '.date('d/m/Y');
+
+            imagealphablending($image, true);
+            imagesavealpha($image, true);
+
+            $bannerHeight = max(45, (int) ($height * 0.18));
+            $bannerY = (int) (($height - $bannerHeight) / 2);
+
+            $bannerColor = imagecolorallocatealpha($image, 15, 23, 42, 45);
+            imagefilledrectangle($image, 0, $bannerY, $width, $bannerY + $bannerHeight, $bannerColor);
+
+            $lineColor = imagecolorallocatealpha($image, 249, 115, 22, 20);
+            imageline($image, 0, $bannerY, $width, $bannerY, $lineColor);
+            imageline($image, 0, $bannerY + $bannerHeight, $width, $bannerY + $bannerHeight, $lineColor);
+
+            $textColor = imagecolorallocate($image, 255, 255, 255);
+            $shadowColor = imagecolorallocatealpha($image, 0, 0, 0, 30);
+
+            $font = 5;
+            $charWidth = imagefontwidth($font);
+            $charHeight = imagefontheight($font);
+
+            $textWidth = strlen($watermarkText) * $charWidth;
+            $textX = max(8, (int) (($width - $textWidth) / 2));
+            $textY = (int) ($bannerY + ($bannerHeight / 2) - $charHeight + 2);
+
+            imagestring($image, $font, $textX + 1, $textY + 1, $watermarkText, $shadowColor);
+            imagestring($image, $font, $textX, $textY, $watermarkText, $textColor);
+
+            $fontSub = 3;
+            $charWidthSub = imagefontwidth($fontSub);
+            $subWidth = strlen($subText) * $charWidthSub;
+            $subX = max(8, (int) (($width - $subWidth) / 2));
+            $subY = $textY + $charHeight + 4;
+
+            $subColor = imagecolorallocate($image, 254, 215, 170);
+            imagestring($image, $fontSub, $subX + 1, $subY + 1, $subText, $shadowColor);
+            imagestring($image, $fontSub, $subX, $subY, $subText, $subColor);
+
+            ob_start();
+            if ($extension === 'png') {
+                imagepng($image, null, 8);
+            } elseif ($extension === 'webp') {
+                imagewebp($image, null, 85);
+            } else {
+                imagejpeg($image, null, 85);
+            }
+            $watermarkedBytes = ob_get_clean();
+            imagedestroy($image);
+
+            return ! empty($watermarkedBytes) ? $watermarkedBytes : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     protected function resolveClient(string $subdomain): Client

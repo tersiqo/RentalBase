@@ -80,16 +80,26 @@
     <h1 class="text-3xl font-extrabold text-gray-900 mb-8">Keranjang Sewa</h1>
 
     @if (session('error'))
-        <div class="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 text-red-700 text-sm flex gap-3">
-            <svg class="w-5 h-5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-            <span class="font-medium">{{ session('error') }}</span>
+        <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 4500)" x-transition.opacity.duration.300ms class="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 text-red-700 text-sm flex justify-between gap-3 items-start">
+            <div class="flex gap-3">
+                <svg class="w-5 h-5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                <span class="font-medium">{{ session('error') }}</span>
+            </div>
+            <button type="button" @click="show = false" aria-label="Tutup notifikasi" class="text-red-500 hover:text-red-700 p-1 rounded-lg hover:bg-red-100 transition cursor-pointer shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
     @endif
 
     @if (session('success'))
-        <div class="mb-6 bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-emerald-800 text-sm flex gap-3 items-center">
-            <svg class="w-5 h-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-            <span class="font-medium">{{ session('success') }}</span>
+        <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 4000)" x-transition.opacity.duration.300ms class="mb-6 bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-emerald-800 text-sm flex justify-between gap-3 items-center">
+            <div class="flex gap-3 items-center">
+                <svg class="w-5 h-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                <span class="font-medium">{{ session('success') }}</span>
+            </div>
+            <button type="button" @click="show = false" aria-label="Tutup notifikasi" class="text-emerald-600 hover:text-emerald-800 p-1 rounded-lg hover:bg-emerald-100 transition cursor-pointer shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
     @endif
 
@@ -184,8 +194,11 @@
                         <!-- Items -->
                         <div class="divide-y divide-gray-100">
                             @foreach($items as $item)
-                                @php $hash = $item['hash']; @endphp
-                                <div wire:key="cart-item-{{ $hash }}" x-data="{ visible: true }" x-show="visible" x-transition.opacity.duration.300ms class="p-4 sm:p-6 transition-all hover:bg-gray-50/50 relative flex gap-3 sm:gap-4">
+                                @php
+                                    $hash = $item['hash'];
+                                    $isItemUnavailable = (int) ($item['available_units'] ?? 0) < 1 || (int) ($item['quantity'] ?? 1) > (int) ($item['available_units'] ?? 0);
+                                @endphp
+                                <div wire:key="cart-item-{{ $hash }}" x-data="{ visible: true }" x-show="visible" x-transition.opacity.duration.300ms class="p-4 sm:p-6 transition-all relative flex gap-3 sm:gap-4 {{ $isItemUnavailable ? 'bg-red-50/40 opacity-85' : 'hover:bg-gray-50/50' }}">
                                     
                                     <!-- Checkbox -->
                                     <div class="flex items-start pt-2 sm:pt-4">
@@ -206,7 +219,7 @@
                                         </button>
 
                                         <!-- Image -->
-                                        <div class="w-full sm:w-28 h-28 bg-gray-50 rounded-xl overflow-hidden flex-shrink-0 border border-gray-200">
+                                        <div class="w-full sm:w-28 h-28 bg-gray-50 rounded-xl overflow-hidden flex-shrink-0 border border-gray-200 {{ $isItemUnavailable ? 'grayscale' : '' }}">
                                             <img src="{{ $item['main_image'] ? storage_url($item['main_image']) : 'https://placehold.co/400x300/e2e8f0/475569?text=Image' }}" 
                                                  alt="{{ $item['name'] }}" 
                                                  loading="lazy" 
@@ -216,7 +229,15 @@
                                         <!-- Details -->
                                         <div class="flex-grow flex flex-col justify-between">
                                             <div class="pr-8">
-                                                <h3 class="text-lg font-bold text-gray-900 mb-1 leading-tight"><a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $item['product_id']]) }}" wire:navigate class="hover:text-primary-600">{{ $item['name'] }}</a></h3>
+                                                <div class="flex items-center flex-wrap gap-2 mb-1">
+                                                    <h3 class="text-lg font-bold text-gray-900 leading-tight"><a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $item['product_id']]) }}" wire:navigate class="hover:text-primary-600">{{ $item['name'] }}</a></h3>
+                                                    @if($isItemUnavailable)
+                                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-700 border border-red-200">
+                                                            <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+                                                            Stok Tidak Tersedia pada Tanggal Tersebut
+                                                        </span>
+                                                    @endif
+                                                </div>
                                                 <div class="text-sm text-gray-500 mb-3 flex items-center justify-between flex-wrap gap-2">
                                                     <span>Biaya per hari: Rp {{ number_format($item['price'], 0, ',', '.') }}</span>
                                                     <button type="button" wire:click="openEditDateModal('{{ $hash }}')" class="inline-flex items-center gap-1.5 text-xs font-bold text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200/60 px-2.5 py-1 rounded-lg transition-colors cursor-pointer">
