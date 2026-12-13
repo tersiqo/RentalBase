@@ -788,54 +788,34 @@ class TenantRegistrationController extends Controller
             ? $request->file('payment_proof')->store('subscriptions/proofs', $disk)
             : ($isFree ? null : $existingProof);
 
-        $paymentStatus = $isFree ? 'gratis' : 'lunas';
-        $now = Carbon::now();
+        $paymentStatus = $isFree ? 'gratis' : 'menunggu';
 
         DB::beginTransaction();
 
         try {
-            // Mode Auto-Approve (Sementara untuk sesi pengujian responden mitra):
-            // 1. Langsung aktifkan paket subscription dengan masa aktif 1 bulan
+            // Update subscription dengan bukti bayar
             Subscription::where('client_id', $client->id)->update([
                 'payment_proof' => $proofPath,
                 'payment_status' => $paymentStatus,
-                'status' => 'aktif',
-                'start_date' => $now->toDateString(),
-                'end_date' => $now->copy()->addMonth()->toDateString(),
+                'status' => 'menunggu_verifikasi',
             ]);
 
-            // 2. Tandai registrasi tenant langsung disetujui
+            // Update client_registrations dengan bukti bayar
             ClientRegistration::where('admin_email', $user->email)->update([
                 'payment_proof' => $proofPath,
-                'payment_status' => $isFree ? 'gratis' : 'diverifikasi',
-                'status' => 'disetujui',
+                'payment_status' => $paymentStatus,
+                'status' => 'menunggu_verifikasi',
                 'rejection_reason' => null,
-                'reviewed_at' => $now,
             ]);
 
-            // 3. Set toko (Client) dan akun Admin menjadi aktif
+            // Set user dan client ke status menunggu_verifikasi
             $client->update([
-                'status' => 'aktif',
+                'status' => 'menunggu_verifikasi',
             ]);
 
             $user->update([
-                'status' => 'aktif',
+                'status' => 'menunggu_verifikasi',
             ]);
-
-            // 4. Pastikan profil toko terisi lengkap
-            TenantProfile::firstOrCreate(
-                ['client_id' => $client->id],
-                [
-                    'name' => $client->business_name,
-                    'description' => $client->description,
-                    'address' => $user->address,
-                    'city' => 'Malang',
-                    'whatsapp' => $user->phone,
-                    'subdomain' => $client->subdomain,
-                    'logo_path' => $client->logo,
-                    'theme_color' => $client->theme_color ?? '#F97316',
-                ]
-            );
 
             DB::commit();
 
@@ -844,24 +824,12 @@ class TenantRegistrationController extends Controller
                 event(new \App\Events\TenantRegistrationSubmitted($reg));
             }
 
-            // Kirim email pemberitahuan pendaftaran toko disetujui ke admin tenant
-            if ($reg) {
-                try {
-                    Mail::to($user->email)->queue(new TenantApproved($reg, $user));
-                } catch (\Throwable $e) {
-                    Log::warning("Gagal mengirim email auto-approval tenant [Email: {$user->email}]: " . $e->getMessage());
-                }
-            }
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $request->session()->put('registration_completed', true);
 
-            // Bersihkan sesi setup pendaftaran tanpa melakukan logout
-            $request->session()->forget([
-                'tenant_registration',
-                'registration_plan',
-                'registration_theme_selected',
-                'registration_completed',
-            ]);
-
-            return redirect()->route('admin.dashboard')->with('success', 'Pendaftaran toko berhasil! Toko Anda telah aktif dan siap digunakan.');
+            return redirect()->route('tenant.register');
 
         } catch (\Exception $e) {
             DB::rollBack();
