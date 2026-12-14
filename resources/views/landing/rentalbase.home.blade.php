@@ -414,7 +414,14 @@
         x-data="{ 
             shown: false,
             search: '',
+            currentPage: 1,
+            perPage: 6,
             tenants: @js($tenantSearchData),
+            init() {
+                this.$watch('search', () => {
+                    this.currentPage = 1;
+                });
+            },
             get filteredTenants() {
                 const q = this.search.trim().toLowerCase();
                 if (!q) return this.tenants;
@@ -425,9 +432,19 @@
                     (t.desc && t.desc.toLowerCase().includes(q))
                 );
             },
+            get totalPages() {
+                return Math.max(1, Math.ceil(this.filteredTenants.length / this.perPage));
+            },
+            get paginatedTenants() {
+                const start = (this.currentPage - 1) * this.perPage;
+                return this.filteredTenants.slice(start, start + this.perPage);
+            },
             isMatch(id) {
-                if (!this.search.trim()) return true;
-                return this.filteredTenants.some(t => t.id === id);
+                return this.paginatedTenants.some(t => t.id === id);
+            },
+            goToPage(page) {
+                if (page < 1 || page > this.totalPages) return;
+                this.currentPage = page;
             },
             setFilter(tag) {
                 this.search = (this.search.toLowerCase() === tag.toLowerCase()) ? '' : tag;
@@ -586,6 +603,46 @@
                             </div>
                         </div>
                     @endforeach
+                </div>
+
+                {{-- Pagination Controls (6 toko per halaman) --}}
+                <div x-show="totalPages > 1"
+                     x-cloak
+                     class="mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-gray-100 pt-6">
+                    <p class="text-xs text-gray-500">
+                        Menampilkan
+                        <span class="font-semibold text-gray-800" x-text="(currentPage - 1) * perPage + 1"></span>
+                        -
+                        <span class="font-semibold text-gray-800" x-text="Math.min(currentPage * perPage, filteredTenants.length)"></span>
+                        dari
+                        <span class="font-semibold text-gray-800" x-text="filteredTenants.length"></span>
+                        mitra rental
+                    </p>
+                    <div class="inline-flex items-center gap-1.5">
+                        <button type="button"
+                                @click="goToPage(currentPage - 1)"
+                                :disabled="currentPage === 1"
+                                :class="currentPage === 1 ? 'opacity-40 cursor-not-allowed' : 'hover:border-brand hover:text-brand cursor-pointer'"
+                                class="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 transition-all">
+                            <i class="fa-solid fa-chevron-left text-[10px] mr-1"></i> Sebelumnya
+                        </button>
+
+                        <template x-for="page in totalPages" :key="page">
+                            <button type="button"
+                                    @click="goToPage(page)"
+                                    :class="currentPage === page ? 'bg-brand text-white border-brand shadow-xs' : 'bg-white text-gray-700 border-gray-200 hover:border-brand hover:text-brand'"
+                                    class="w-8 h-8 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                                    x-text="page"></button>
+                        </template>
+
+                        <button type="button"
+                                @click="goToPage(currentPage + 1)"
+                                :disabled="currentPage === totalPages"
+                                :class="currentPage === totalPages ? 'opacity-40 cursor-not-allowed' : 'hover:border-brand hover:text-brand cursor-pointer'"
+                                class="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 transition-all">
+                            Berikutnya <i class="fa-solid fa-chevron-right text-[10px] ml-1"></i>
+                        </button>
+                    </div>
                 </div>
 
                 {{-- Empty Search State (When active filter returns 0 results) --}}
@@ -763,25 +820,20 @@
                         <span class="font-extrabold text-xl text-gray-900 tracking-tight">Rental<span class="text-brand">Base</span></span>
                     </a>
                     <p class="text-gray-500 max-w-sm mb-6 leading-relaxed">Platform SaaS andalan pengusaha rental. Mendukung manajemen penyewaan alat fotografi, kendaraan, perlengkapan bayi, dan masih banyak lagi.</p>
-                    <div class="flex space-x-4">
-                        <a href="#" class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-brand hover:text-white transition"><i class="fa-brands fa-instagram text-lg"></i></a>
-                        <a href="#" class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-brand hover:text-white transition"><i class="fa-brands fa-facebook-f text-lg"></i></a>
-                        <a href="#" class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-brand hover:text-white transition"><i class="fa-brands fa-linkedin-in text-lg"></i></a>
-                    </div>
                 </div>
                 <div>
                     <h4 class="font-bold text-gray-900 mb-4 uppercase text-sm tracking-wider">Perusahaan</h4>
                     <ul class="space-y-3">
-                        <li><a href="#" class="text-gray-500 hover:text-brand transition">Tentang Kami</a></li>
-                        <li><a href="#" class="text-gray-500 hover:text-brand transition">Kontak Developer</a></li>
-                        <li><a href="#" class="text-gray-500 hover:text-brand transition">Pusat Bantuan</a></li>
+                        <li><button type="button" @click="$dispatch('open-footer-modal', 'about')" class="text-gray-500 hover:text-brand transition cursor-pointer">Tentang Kami</button></li>
+                        <li><button type="button" @click="$dispatch('open-footer-modal', 'contact')" class="text-gray-500 hover:text-brand transition cursor-pointer">Kontak Developer</button></li>
+                        <li><button type="button" @click="$dispatch('open-footer-modal', 'help')" class="text-gray-500 hover:text-brand transition cursor-pointer">Pusat Bantuan</button></li>
                     </ul>
                 </div>
                 <div>
                     <h4 class="font-bold text-gray-900 mb-4 uppercase text-sm tracking-wider">Legal</h4>
                     <ul class="space-y-3">
-                        <li><a href="#" class="text-gray-500 hover:text-brand transition">Syarat &amp; Ketentuan (Terms)</a></li>
-                        <li><a href="#" class="text-gray-500 hover:text-brand transition">Kebijakan Privasi (Privacy)</a></li>
+                        <li><button type="button" @click="$dispatch('open-footer-modal', 'terms')" class="text-gray-500 hover:text-brand transition cursor-pointer">Syarat &amp; Ketentuan (Terms)</button></li>
+                        <li><button type="button" @click="$dispatch('open-footer-modal', 'privacy')" class="text-gray-500 hover:text-brand transition cursor-pointer">Kebijakan Privasi (Privacy)</button></li>
                     </ul>
                 </div>
             </div>
@@ -792,6 +844,87 @@
         </div>
     </footer>
     <!-- FOOTER END -->
+
+    {{-- Modal Informasi Footer (Tentang Kami, Kontak, Bantuan, Terms, Privacy) --}}
+    <div x-data="{ modalType: null }"
+         @open-footer-modal.window="modalType = $event.detail"
+         @keydown.escape.window="modalType = null"
+         x-show="modalType !== null"
+         x-cloak
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-xs">
+        <div @click.outside="modalType = null"
+             class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-gray-100">
+                <h3 class="text-lg font-extrabold text-gray-900"
+                    x-text="modalType === 'about' ? 'Tentang RentalBase' :
+                            modalType === 'contact' ? 'Kontak Developer' :
+                            modalType === 'help' ? 'Pusat Bantuan' :
+                            modalType === 'terms' ? 'Syarat & Ketentuan' : 'Kebijakan Privasi'"></h3>
+                <button type="button" @click="modalType = null" class="text-gray-400 hover:text-gray-700 cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="text-sm text-gray-600 leading-relaxed space-y-3">
+                <template x-if="modalType === 'about'">
+                    <div class="space-y-2.5">
+                        <p><strong>RentalBase</strong> adalah platform SaaS multi-tenant untuk membantu pelaku usaha rental mengelola katalog produk, unit fisik, pemesanan, dan pembayaran secara digital.</p>
+                        <p>Dikembangkan oleh <strong>Tim RentalBase (Kelompok 4 PBL)</strong> — Jurusan Teknologi Informasi, Politeknik Negeri Malang.</p>
+                    </div>
+                </template>
+
+                <template x-if="modalType === 'contact'">
+                    <div class="space-y-2.5">
+                        <p>Butuh bantuan teknis, kerja sama, atau masukan? Hubungi tim pengembang kami melalui:</p>
+                        <ul class="space-y-1.5 text-gray-700">
+                            <li><i class="fa-solid fa-envelope text-brand mr-2"></i> support@rentalbase.id</li>
+                            <li><i class="fa-solid fa-location-dot text-brand mr-2"></i> Politeknik Negeri Malang, Kota Malang</li>
+                        </ul>
+                    </div>
+                </template>
+
+                <template x-if="modalType === 'help'">
+                    <div class="space-y-3">
+                        <div>
+                            <p class="font-bold text-gray-900">1. Bagaimana cara membuka toko rental?</p>
+                            <p>Klik tombol <strong>Daftar Sekarang</strong>, pilih peran Pemilik Usaha Rental, isi data toko, pilih paket, lalu selesaikan verifikasi.</p>
+                        </div>
+                        <div>
+                            <p class="font-bold text-gray-900">2. Bagaimana cara menyewa alat?</p>
+                            <p>Pilih toko mitra pada halaman utama, klik <strong>Kunjungi Katalog</strong>, pilih produk dan tanggal sewa, lalu lakukan pemesanan.</p>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="modalType === 'terms'">
+                    <div class="space-y-2.5">
+                        <p>Dengan mendaftar dan menggunakan layanan <strong>RentalBase</strong>, mitra rental dan pelanggan setuju untuk:</p>
+                        <ul class="list-disc pl-5 space-y-1">
+                            <li>Memberikan informasi toko, produk, dan identitas yang akurat serta dapat dipertanggungjawabkan.</li>
+                            <li>Mematuhi batas kuota produk dan admin sesuai paket langganan yang dipilih.</li>
+                            <li>Menjaga keamanan akun dan tidak menyalahgunakan platform untuk aktivitas yang melanggar hukum.</li>
+                        </ul>
+                    </div>
+                </template>
+
+                <template x-if="modalType === 'privacy'">
+                    <div class="space-y-2.5">
+                        <p><strong>RentalBase</strong> menjaga kerahasiaan data akun, informasi toko, serta riwayat transaksi Anda:</p>
+                        <ul class="list-disc pl-5 space-y-1">
+                            <li>Data hanya digunakan untuk operasional layanan katalog, pemesanan, dan verifikasi akun.</li>
+                            <li>Kami tidak menjual atau membagikan data pribadi pengguna kepada pihak ketiga tanpa izin.</li>
+                        </ul>
+                    </div>
+                </template>
+            </div>
+
+            <div class="mt-6 flex justify-end">
+                <button type="button" @click="modalType = null" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer transition">
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- ======================================================== -->
     <!-- MODAL PILIHAN PENDAFTARAN (CUSTOMER ATAU TENANT)        -->
