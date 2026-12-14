@@ -231,6 +231,11 @@
                     <div class="plan-card">
                         <div class="plan-title">Starter</div>
                         <div class="plan-price">Gratis</div>
+                        <ul style="list-style: none; padding: 0; margin: 10px 0 0; font-size: 11px; color: var(--slate-600); text-align: left; line-height: 1.6;">
+                            <li>&#10003; Maks. 10 Produk</li>
+                            <li>&#10003; 1 Akun Admin</li>
+                            <li>&#10003; Katalog &amp; Booking Online</li>
+                        </ul>
                     </div>
                 </label>
                 
@@ -240,6 +245,11 @@
                         <div class="badge">Rekomendasi</div>
                         <div class="plan-title" style="margin-top: 8px;">Business</div>
                         <div class="plan-price">Rp 99.000 / bln</div>
+                        <ul style="list-style: none; padding: 0; margin: 10px 0 0; font-size: 11px; color: var(--slate-600); text-align: left; line-height: 1.6;">
+                            <li>&#10003; Maks. 50 Produk</li>
+                            <li>&#10003; 3 Akun Admin / Staf</li>
+                            <li>&#10003; Laporan &amp; Ekspor Data</li>
+                        </ul>
                     </div>
                 </label>
 
@@ -248,6 +258,11 @@
                     <div class="plan-card">
                         <div class="plan-title">Professional</div>
                         <div class="plan-price">Rp 249.000 / bln</div>
+                        <ul style="list-style: none; padding: 0; margin: 10px 0 0; font-size: 11px; color: var(--slate-600); text-align: left; line-height: 1.6;">
+                            <li>&#10003; Produk Unlimited</li>
+                            <li>&#10003; Multi-Admin / Staf</li>
+                            <li>&#10003; Fitur Lengkap &amp; Prioritas</li>
+                        </ul>
                     </div>
                 </label>
             </div>
