@@ -15,6 +15,9 @@
         },
 
         handleStartDateChange() {
+            if (this.$refs.startInput && this.$refs.startInput.value) {
+                this.startDate = this.$refs.startInput.value;
+            }
             if (!this.startDate) return;
             const minEnd = this.minEndDate;
             if (!this.endDate || this.endDate <= this.startDate) {
@@ -26,6 +29,9 @@
         },
 
         handleEndDateChange() {
+            if (this.$refs.endInput && this.$refs.endInput.value) {
+                this.endDate = this.$refs.endInput.value;
+            }
             if (this.startDate && this.endDate) {
                 $wire.checkAvailability(this.startDate, this.endDate);
             }
@@ -125,11 +131,11 @@
                         <div class="grid grid-cols-2 gap-2.5 sm:gap-4">
                             <div>
                                 <label class="block text-xs sm:text-sm font-semibold text-gray-700 mb-1">Tanggal Mulai</label>
-                                <input type="date" x-model="startDate" @change="handleStartDateChange()" @input="handleStartDateChange()" min="{{ date('Y-m-d') }}" class="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-xs sm:text-sm">
+                                <input type="date" x-ref="startInput" x-model="startDate" @change="handleStartDateChange()" @input="handleStartDateChange()" @blur="handleStartDateChange()" min="{{ date('Y-m-d') }}" class="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-xs sm:text-sm">
                             </div>
                             <div>
                                 <label class="block text-xs sm:text-sm font-semibold text-gray-700 mb-1">Tanggal Selesai</label>
-                                <input type="date" x-model="endDate" @change="handleEndDateChange()" @input="handleEndDateChange()" :min="minEndDate" class="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-xs sm:text-sm">
+                                <input type="date" x-ref="endInput" x-model="endDate" @change="handleEndDateChange()" @input="handleEndDateChange()" @blur="handleEndDateChange()" :min="minEndDate" class="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-xs sm:text-sm">
                             </div>
                         </div>
 
