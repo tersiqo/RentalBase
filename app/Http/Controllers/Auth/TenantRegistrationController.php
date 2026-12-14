@@ -9,6 +9,9 @@ use App\Models\ClientRegistration;
 use App\Models\Subscription;
 use App\Models\TenantProfile;
 use App\Models\User;
+use App\Services\SafeRedirectService;
+use App\Services\SubdomainNormalizer;
+use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -101,8 +104,8 @@ class TenantRegistrationController extends Controller
         $request->session()->regenerate();
 
         if ($request->filled('redirect')) {
-            $redirectUrl = $request->input('redirect');
-            if (str_contains($redirectUrl, '/client/') || str_contains($redirectUrl, '127.0.0.1') || str_contains($redirectUrl, 'localhost') || str_starts_with($redirectUrl, '/') || str_starts_with($redirectUrl, url('/'))) {
+            $redirectUrl = SafeRedirectService::url($request->input('redirect'), '');
+            if ($redirectUrl !== '') {
                 return redirect($redirectUrl)->with('success', 'Pendaftaran akun berhasil! Anda kini dapat bertransaksi di seluruh toko RentalBase.');
             }
         }
@@ -178,6 +181,13 @@ class TenantRegistrationController extends Controller
                 return redirect()->route('tenant.register');
             }
 
+            if ($user->role === 'admin_rental' && TenantAccessGuard::isLocked($user->client)) {
+                $request->session()->regenerate();
+
+                return redirect()->route('admin.subscriptions.index')
+                    ->with('error', 'Operasional toko ditangguhkan. Perpanjang atau aktifkan langganan untuk melanjutkan pengelolaan toko.');
+            }
+
             if ($user->status !== 'aktif') {
                 Auth::logout();
 
@@ -191,18 +201,19 @@ class TenantRegistrationController extends Controller
             }
 
             if ($user->role === 'customer') {
-                $redirectUrl = $request->input('redirect');
-                if ($redirectUrl && (str_contains($redirectUrl, '/client/') || str_contains($redirectUrl, '127.0.0.1') || str_contains($redirectUrl, 'localhost') || str_starts_with($redirectUrl, '/') || str_starts_with($redirectUrl, url('/')))) {
+                $activeSubdomain = session('active_client_subdomain');
+                $defaultTarget = $activeSubdomain ? ('/client/' . $activeSubdomain) : '/#mitra-rental';
+
+                // Redirect balik ke halaman asal hanya boleh ke platform ini.
+                $redirectUrl = SafeRedirectService::url($request->input('redirect'), '');
+                if ($redirectUrl !== '') {
                     return redirect($redirectUrl);
                 }
 
-                $referer = $request->headers->get('referer');
-                if ($referer && str_contains($referer, '/client/')) {
+                $referer = SafeRedirectService::url($request->headers->get('referer'), '');
+                if ($referer !== '' && str_contains($referer, '/client/')) {
                     return redirect($referer);
                 }
-
-                $activeSubdomain = session('active_client_subdomain');
-                $defaultTarget = $activeSubdomain ? ('/client/' . $activeSubdomain) : '/#mitra-rental';
 
                 return redirect()->intended($defaultTarget);
             }
@@ -225,7 +236,7 @@ class TenantRegistrationController extends Controller
             $activeSubdomain = $client?->subdomain;
         }
 
-        if ($user && $user->status === 'pending_setup') {
+        if ($user && $user->status === 'pending_setup' && ! $this->isRejectedRegistrationRevision($user)) {
             if ($user->client_id && ($client = Client::find($user->client_id))) {
                 ClientRegistration::where('admin_email', $user->email)->delete();
                 Subscription::where('client_id', $client->id)->delete();
@@ -244,7 +255,7 @@ class TenantRegistrationController extends Controller
         $request->session()->regenerateToken();
 
         if ($request->filled('redirect')) {
-            return redirect($request->input('redirect'));
+            return redirect(SafeRedirectService::url($request->input('redirect'), '/'));
         }
 
         if ($referer && (str_contains($referer, '/my-orders') || str_contains($referer, '/checkout'))) {
@@ -278,7 +289,17 @@ class TenantRegistrationController extends Controller
             $user = Auth::user();
 
             if ($user->status === 'aktif') {
-                return redirect()->route('admin.dashboard');
+                if ($user->role === 'admin_rental') {
+                    return redirect()->route('admin.dashboard');
+                }
+
+                if ($user->role === 'owner') {
+                    return redirect()->route('owner.dashboard');
+                }
+
+                // Customer aktif tidak boleh dilempar ke panel admin: tampilkan penjelasan
+                // bahwa pendaftaran toko memerlukan akun pengelola toko tersendiri.
+                return view('auth.tenant-register-blocked');
             }
 
             if ($user->status === 'menunggu_verifikasi') {
@@ -326,7 +347,22 @@ class TenantRegistrationController extends Controller
 
     public function register(Request $request)
     {
+        // Normalisasi dulu supaya aturan not_in & unique menilai bentuk lowercase.
+        SubdomainNormalizer::normalizeRequest($request);
+
         if ($request->filled('business_name')) {
+            // Jangan izinkan percabangan legacy membuat tenant langsung dari POST mentah.
+            // Pendaftaran lengkap harus melalui Step 1 (session akun), Step 2 (info),
+            // tema, lalu konfirmasi pembayaran.
+            if (! Auth::check() && ! $request->session()->has('tenant_registration.account')) {
+                return response()->json([
+                    'message' => 'Pendaftaran langsung tidak diperbolehkan. Mulai dari form pendaftaran bertahap.',
+                    'errors' => [
+                        'registration_flow' => ['Gunakan alur pendaftaran tahap agar bukti pembayaran dapat divalidasi.'],
+                    ],
+                ], 422);
+            }
+
             $request->validate([
                 'username' => 'required|string|max:255|unique:users,name|alpha_dash',
                 'email' => 'required|string|email|max:255|unique:users,email',
@@ -385,15 +421,15 @@ class TenantRegistrationController extends Controller
                     'address' => $request->address,
                     'avatar' => $logoPath,
                     'role' => 'admin_rental',
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                 ]);
 
                 $client = Client::create([
                     'business_name' => $request->business_name,
                     'description' => $request->description,
                     'logo' => $logoPath,
-                    'subdomain' => strtolower($request->subdomain),
-                    'status' => 'menunggu_verifikasi',
+                    'subdomain' => $request->subdomain,
+                    'status' => 'pending_setup',
                     'primary_admin_id' => $user->id,
                 ]);
 
@@ -410,30 +446,29 @@ class TenantRegistrationController extends Controller
                     'billing_cycle' => 'monthly',
                     'start_date' => now(),
                     'end_date' => now()->addMonth(),
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                 ]);
 
                 $reg = ClientRegistration::create([
                     'business_name' => $request->business_name,
                     'description' => $request->description,
-                    'subdomain' => strtolower($request->subdomain),
+                    'subdomain' => $request->subdomain,
                     'plan_name' => $request->plan_name,
                     'admin_name' => $ownerName,
                     'admin_email' => $user->email,
                     'admin_phone' => $request->phone,
                     'admin_password' => $user->password,
-                    'status' => 'menunggu_verifikasi',
+                    'status' => 'pending_setup',
                     'payment_status' => $initialPaymentStatus,
                 ]);
 
                 DB::commit();
 
-                if (class_exists(\App\Events\TenantRegistrationSubmitted::class)) {
-                    event(new \App\Events\TenantRegistrationSubmitted($reg));
-                }
+                // Pengajuan belum final sampai tema dan konfirmasi pembayaran selesai.
+                // Karena itu event notifikasi Owner sengaja tidak dikirim pada tahap ini.
 
-                return redirect()->route('login')->with('success', 'Pendaftaran berhasil diajukan. Silakan tunggu verifikasi dari Owner. Informasi persetujuan akan dikirimkan melalui email Anda.');
+                return redirect()->route('login')->with('success', 'Data awal pendaftaran tersimpan. Login kembali untuk melanjutkan tema dan konfirmasi pembayaran.');
 
             } catch (\Exception $e) {
                 DB::rollBack();
@@ -448,6 +483,10 @@ class TenantRegistrationController extends Controller
         })->where('status', 'pending_setup')->get();
 
         foreach ($abandonedUsers as $abandonedUser) {
+            if ($this->isRejectedRegistrationRevision($abandonedUser)) {
+                continue;
+            }
+
             if ($abandonedUser->client_id && ($client = Client::find($abandonedUser->client_id))) {
                 ClientRegistration::where('admin_email', $abandonedUser->email)->delete();
                 Subscription::where('client_id', $client->id)->delete();
@@ -495,6 +534,9 @@ class TenantRegistrationController extends Controller
         $user = Auth::user();
         $accountData = $request->session()->get('tenant_registration.account');
 
+        // Normalisasi dulu supaya aturan not_in & unique menilai bentuk lowercase.
+        SubdomainNormalizer::normalizeRequest($request);
+
         if (! $user && ! $accountData) {
             return redirect()->route('login');
         }
@@ -505,6 +547,13 @@ class TenantRegistrationController extends Controller
 
         $adminEmail = $user ? $user->email : ($accountData['email'] ?? null);
         $clientId = $user ? $user->client_id : null;
+        $existingRegistration = $adminEmail
+            ? ClientRegistration::where('admin_email', $adminEmail)->latest()->first()
+            : null;
+        $existingClient = $clientId ? Client::find($clientId) : null;
+        $isRejectedRevision = $existingClient?->status === 'ditolak'
+            || $existingRegistration?->status === 'ditolak'
+            || filled($existingRegistration?->rejection_reason);
 
         $request->validate([
             'business_name' => 'required|string|max:255',
@@ -571,8 +620,8 @@ class TenantRegistrationController extends Controller
                 'business_name' => $request->business_name,
                 'description' => $request->description,
                 'logo' => $logoPath,
-                'subdomain' => strtolower($request->subdomain),
-                'status' => 'menunggu_verifikasi',
+                'subdomain' => $request->subdomain,
+                'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
             ];
 
             if ($user->client_id && ($existingClient = Client::find($user->client_id))) {
@@ -607,8 +656,8 @@ class TenantRegistrationController extends Controller
                     'billing_cycle' => 'monthly',
                     'start_date' => now(),
                     'end_date' => now()->addMonth(),
-                    'status' => 'menunggu_verifikasi',
-                    'payment_status' => $initialPaymentStatus,
+                    'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
+                    'payment_status' => $isRejectedRevision ? 'ditolak' : $initialPaymentStatus,
                 ]
             );
 
@@ -617,14 +666,16 @@ class TenantRegistrationController extends Controller
                 [
                     'business_name' => $request->business_name,
                     'description' => $request->description,
-                    'subdomain' => strtolower($request->subdomain),
+                    'subdomain' => $request->subdomain,
                     'plan_name' => $request->plan_name,
                     'admin_name' => $request->owner_name,
                     'admin_phone' => $request->phone,
                     'admin_password' => $user->password,
-                    'status' => 'menunggu_verifikasi',
-                    'payment_status' => $initialPaymentStatus,
-                    'rejection_reason' => null,
+                    'status' => $isRejectedRevision ? 'ditolak' : 'pending_setup',
+                    'payment_status' => $isRejectedRevision ? 'ditolak' : $initialPaymentStatus,
+                    'rejection_reason' => $isRejectedRevision
+                        ? ($existingRegistration?->rejection_reason ?? $request->session()->get('rejection_reason'))
+                        : null,
                 ]
             );
 
@@ -642,6 +693,20 @@ class TenantRegistrationController extends Controller
 
             return back()->withInput()->with('error', 'Terjadi kesalahan saat menyimpan data pendaftaran. Silakan coba lagi.');
         }
+    }
+
+    private function isRejectedRegistrationRevision(User $user): bool
+    {
+        if ($user->client?->status === 'ditolak') {
+            return true;
+        }
+
+        return ClientRegistration::where('admin_email', $user->email)
+            ->where(function ($query) {
+                $query->where('status', 'ditolak')
+                    ->orWhereNotNull('rejection_reason');
+            })
+            ->exists();
     }
 
     private function getMaxProducts($plan)
@@ -788,54 +853,34 @@ class TenantRegistrationController extends Controller
             ? $request->file('payment_proof')->store('subscriptions/proofs', $disk)
             : ($isFree ? null : $existingProof);
 
-        $paymentStatus = $isFree ? 'gratis' : 'lunas';
-        $now = Carbon::now();
+        $paymentStatus = $isFree ? 'gratis' : 'menunggu';
 
         DB::beginTransaction();
 
         try {
-            // Mode Auto-Approve (Sementara untuk sesi pengujian responden mitra):
-            // 1. Langsung aktifkan paket subscription dengan masa aktif 1 bulan
+            // Update subscription dengan bukti bayar
             Subscription::where('client_id', $client->id)->update([
                 'payment_proof' => $proofPath,
                 'payment_status' => $paymentStatus,
-                'status' => 'aktif',
-                'start_date' => $now->toDateString(),
-                'end_date' => $now->copy()->addMonth()->toDateString(),
+                'status' => 'menunggu_verifikasi',
             ]);
 
-            // 2. Tandai registrasi tenant langsung disetujui
+            // Update client_registrations dengan bukti bayar
             ClientRegistration::where('admin_email', $user->email)->update([
                 'payment_proof' => $proofPath,
-                'payment_status' => $isFree ? 'gratis' : 'diverifikasi',
-                'status' => 'disetujui',
+                'payment_status' => $paymentStatus,
+                'status' => 'menunggu_verifikasi',
                 'rejection_reason' => null,
-                'reviewed_at' => $now,
             ]);
 
-            // 3. Set toko (Client) dan akun Admin menjadi aktif
+            // Set user dan client ke status menunggu_verifikasi
             $client->update([
-                'status' => 'aktif',
+                'status' => 'menunggu_verifikasi',
             ]);
 
             $user->update([
-                'status' => 'aktif',
+                'status' => 'menunggu_verifikasi',
             ]);
-
-            // 4. Pastikan profil toko terisi lengkap
-            TenantProfile::firstOrCreate(
-                ['client_id' => $client->id],
-                [
-                    'name' => $client->business_name,
-                    'description' => $client->description,
-                    'address' => $user->address,
-                    'city' => 'Malang',
-                    'whatsapp' => $user->phone,
-                    'subdomain' => $client->subdomain,
-                    'logo_path' => $client->logo,
-                    'theme_color' => $client->theme_color ?? '#F97316',
-                ]
-            );
 
             DB::commit();
 
@@ -844,24 +889,12 @@ class TenantRegistrationController extends Controller
                 event(new \App\Events\TenantRegistrationSubmitted($reg));
             }
 
-            // Kirim email pemberitahuan pendaftaran toko disetujui ke admin tenant
-            if ($reg) {
-                try {
-                    Mail::to($user->email)->queue(new TenantApproved($reg, $user));
-                } catch (\Throwable $e) {
-                    Log::warning("Gagal mengirim email auto-approval tenant [Email: {$user->email}]: " . $e->getMessage());
-                }
-            }
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $request->session()->put('registration_completed', true);
 
-            // Bersihkan sesi setup pendaftaran tanpa melakukan logout
-            $request->session()->forget([
-                'tenant_registration',
-                'registration_plan',
-                'registration_theme_selected',
-                'registration_completed',
-            ]);
-
-            return redirect()->route('admin.dashboard')->with('success', 'Pendaftaran toko berhasil! Toko Anda telah aktif dan siap digunakan.');
+            return redirect()->route('tenant.register');
 
         } catch (\Exception $e) {
             DB::rollBack();

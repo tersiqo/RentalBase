@@ -234,6 +234,97 @@ class CustomerCheckoutTest extends TestCase
         $this->assertNull(session('checkout_items'));
     }
 
+    public function test_checkout_revalidates_saved_cart_after_last_unit_was_booked(): void
+    {
+        $product = $this->makeProduct('Stroller Unit Terakhir', 50000);
+        $product->units()->latest('id')->firstOrFail()->delete();
+
+        $otherCustomer = User::factory()->create([
+            'client_id' => $this->client->id,
+            'role' => 'customer',
+            'status' => 'aktif',
+        ]);
+
+        $start = now()->addDays(3)->toDateString();
+        $end = now()->addDays(5)->toDateString();
+        $hash = md5($product->id.$start.$end);
+
+        $otherOrder = Order::create([
+            'client_id' => $this->client->id,
+            'user_id' => $otherCustomer->id,
+            'order_number' => 'ORD-BOOKED-LAST-UNIT-001',
+            'rental_start_date' => Carbon::parse($start)->setTime(14, 0),
+            'rental_end_date' => Carbon::parse($end)->setTime(14, 0),
+            'duration_days' => 2,
+            'total_amount' => 100000,
+            'shipping_address' => 'Jl. Merdeka No. 10, Klojen, Kota Malang, Jawa Timur 65111',
+            'shipping_method' => Order::SHIPPING_KURIR,
+            'status' => 'pembayaran_terverifikasi',
+        ]);
+
+        OrderItem::create([
+            'order_id' => $otherOrder->id,
+            'product_id' => $product->id,
+            'quantity' => 1,
+            'price_per_day' => 50000,
+            'subtotal' => 100000,
+        ]);
+
+        session()->put('cart', [
+            $hash => [
+                'hash' => $hash,
+                'client_id' => $this->client->id,
+                'product_id' => $product->id,
+                'name' => $product->name,
+                'price' => 50000,
+                'deposit_fee' => 0,
+                'main_image' => null,
+                'start_date' => $start,
+                'end_date' => $end,
+                'duration_days' => 2,
+                'quantity' => 1,
+                'subtotal' => 100000,
+            ],
+        ]);
+
+        Livewire::actingAs($this->user)
+            ->test(CartPage::class, ['subdomain' => $this->client->subdomain])
+            ->assertSee($product->name)
+            ->assertSee('tersedia 0')
+            ->assertSeeHtml('wire:click="proceedToCheckout" disabled')
+            ->call('proceedToCheckout')
+            ->assertSee('Stok unit berubah');
+
+        $this->actingAs($this->user)
+            ->get(route('customer.checkout', ['subdomain' => $this->client->subdomain]))
+            ->assertOk()
+            ->assertSee('Stok Unit Penuh pada Periode Ini')
+            ->assertSee('Stok Habis (0 unit tersedia)');
+
+        $response = $this->actingAs($this->user)->post(route('customer.checkout.store', [
+            'subdomain' => $this->client->subdomain,
+        ]), [
+            'selected_hashes' => [$hash],
+            'items' => [$hash => ['quantity' => 1]],
+            'start_date' => $start,
+            'end_date' => $end,
+            'rental_time' => '14:00',
+            'shipping_address' => 'Jl. Merdeka No. 10, Klojen, Kota Malang, Jawa Timur 65111',
+            'shipping_method' => Order::SHIPPING_KURIR,
+            'full_name' => $this->user->name,
+            'identity_number' => '1234567890123456',
+            'identity_address' => 'Jl. Merdeka No. 10, Klojen, Kota Malang, Jawa Timur 65111',
+            'identity_document_image' => UploadedFile::fake()->image('ktp.jpg'),
+            'face_image' => UploadedFile::fake()->image('selfie.jpg'),
+            'terms' => '1',
+        ]);
+
+        $response->assertSessionHasErrors('items');
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseHas('orders', ['id' => $otherOrder->id]);
+        $this->assertDatabaseMissing('orders', ['user_id' => $this->user->id]);
+    }
+
     public function test_it_06_008_direct_seeds_product_into_cart_then_checkout(): void
     {
         $product = $this->makeProduct('Box Bayi', 35000);

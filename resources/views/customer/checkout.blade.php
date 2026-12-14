@@ -74,7 +74,7 @@
         currentStep: initialStep,
         periodStart: (savedDraft && savedDraft.periodStart) ? savedDraft.periodStart : {{ json_encode(old('start_date', $period['start_date'])) }},
         periodEnd: (savedDraft && savedDraft.periodEnd) ? savedDraft.periodEnd : {{ json_encode(old('end_date', $period['end_date'])) }},
-        rentalTime: (savedDraft && savedDraft.rentalTime) ? savedDraft.rentalTime : ({{ json_encode(old('rental_time')) }} || (() => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; })()),
+        rentalTime: (savedDraft && savedDraft.rentalTime && savedDraft.rentalTime >= '08:00' && savedDraft.rentalTime <= '21:00') ? savedDraft.rentalTime : ({{ json_encode(old('rental_time')) }} || (() => { const d = new Date(); const cur = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; return (cur >= '08:00' && cur <= '21:00') ? cur : '09:00'; })()),
         isNowMode: (savedDraft && savedDraft.isNowMode !== undefined) ? savedDraft.isNowMode : true,
         items: {{ json_encode($itemsList->all()) }},
         ship: (savedDraft && savedDraft.ship) ? savedDraft.ship : {{ json_encode(old('shipping_method') === \App\Models\Order::SHIPPING_AMBIL_TOKO ? 'ambil' : 'antar') }},
@@ -88,17 +88,19 @@
         identityNumber: (savedDraft && savedDraft.identityNumber !== undefined && savedDraft.identityNumber !== null && savedDraft.identityNumber !== '') ? savedDraft.identityNumber : {{ json_encode($defaultIdentityNumber) }},
         identityAddress: (savedDraft && savedDraft.identityAddress !== undefined && savedDraft.identityAddress !== null && savedDraft.identityAddress !== '') ? savedDraft.identityAddress : {{ json_encode($defaultIdentityAddress) }},
         patokan: (savedDraft && savedDraft.patokan !== undefined && savedDraft.patokan !== null) ? savedDraft.patokan : '',
-        useExistingIdentity: {{ $hasExistingIdentity ? 'true' : 'false' }},
-        isDraftRestored: Boolean(savedDraft && (savedDraft.currentStep > 1 || savedDraft.whatsapp || savedDraft.identityNumber || savedDraft.addressText || savedDraft.patokan)),
+        useExistingIdentity: (savedDraft && savedDraft.useExistingIdentity !== undefined) ? Boolean(savedDraft.useExistingIdentity && {{ $hasExistingIdentity ? 'true' : 'false' }}) : {{ $hasExistingIdentity ? 'true' : 'false' }},
+        isDraftRestored: Boolean((savedDraft && (savedDraft.currentStep > 1 || savedDraft.whatsapp || savedDraft.identityNumber || savedDraft.addressText || savedDraft.patokan)) || {{ (!empty($tempKtpUrl) || !empty($tempSelfieUrl)) ? 'true' : 'false' }}),
         agree: false,
-        pdpAgreed: {{ old('pdp_agreement') ? 'true' : 'false' }},
+        pdpAgreed: (savedDraft && savedDraft.pdpAgreed !== undefined) ? Boolean(savedDraft.pdpAgreed) : {{ old('pdp_agreement') ? 'true' : 'false' }},
         stepErrors: [],
         isSubmitting: false,
 
-        ktpPreview: null,
+        ktpPreview: {{ json_encode($tempKtpUrl ?? null) }},
         ktpError: '',
-        selfiePreview: null,
+        selfiePreview: {{ json_encode($tempSelfieUrl ?? null) }},
         selfieError: '',
+        tempUploadUrl: {{ json_encode(route('customer.checkout.temp-identity.upload', ['subdomain' => $client->subdomain])) }},
+        tempRemoveBaseUrl: {{ json_encode(url('/client/' . $client->subdomain . '/checkout/temp-identity')) }},
 
         init() {
             // Evaluasi ketersediaan unit item di keranjang
@@ -118,8 +120,8 @@
                 this.periodEnd = this.minEndDate;
             }
 
-            // Jika tanggal mulai sewa adalah hari ini dan jam sewa yang tersimpan/default sudah lewat lebih dari 15 menit, sesuaikan ke waktu sekarang
-            if (this.isTodayStart && this.rentalTime && this.rentalTimeMinutesPast > 15) {
+            // Jika tanggal mulai sewa adalah hari ini dan jam sewa yang tersimpan/default sudah lewat lebih dari 15 menit, sesuaikan ke waktu sekarang jika masih dalam jam operasional
+            if (this.isTodayStart && !this.isNowOutsideOperatingHours && this.rentalTime && this.rentalTimeMinutesPast > 15) {
                 this.rentalTime = this.currentNowTime;
             }
 
@@ -127,7 +129,8 @@
             const fieldsToWatch = [
                 'currentStep', 'ship', 'addressText', 'whatsapp', 
                 'fullName', 'identityNumber', 'identityAddress', 
-                'rentalTime', 'periodStart', 'periodEnd', 'saveToProfile', 'patokan', 'isNowMode'
+                'rentalTime', 'periodStart', 'periodEnd', 'saveToProfile', 'patokan', 'isNowMode',
+                'useExistingIdentity', 'pdpAgreed'
             ];
             fieldsToWatch.forEach(field => {
                 this.$watch(field, () => this.saveDraft());
@@ -166,6 +169,8 @@
                     periodStart: this.periodStart,
                     periodEnd: this.periodEnd,
                     saveToProfile: this.saveToProfile,
+                    useExistingIdentity: this.useExistingIdentity,
+                    pdpAgreed: this.pdpAgreed,
                     timestamp: Date.now(),
                 };
                 sessionStorage.setItem(this.storageKey, JSON.stringify(draft));
@@ -201,7 +206,7 @@
         if (!this.periodEnd || this.periodEnd <= this.periodStart) {
             this.periodEnd = minEnd;
         }
-        if (this.isTodayStart && this.rentalTime && this.rentalTimeMinutesPast > 15) {
+        if (this.isTodayStart && !this.isNowOutsideOperatingHours && this.rentalTime && this.rentalTimeMinutesPast > 15) {
             this.rentalTime = this.currentNowTime;
         }
     },
@@ -249,47 +254,66 @@
     },
 
     isTimeDisabled(timeStr) {
+        if (timeStr < '08:00' || timeStr > '21:00') return true;
         if (!this.isTodayStart) return false;
         return timeStr < this.currentNowTime;
     },
 
+    get isOutsideOperatingHours() {
+        if (!this.rentalTime) return false;
+        return this.rentalTime < '08:00' || this.rentalTime > '21:00';
+    },
+
+    get isNowOutsideOperatingHours() {
+        const cur = this.currentNowTime;
+        return cur < '08:00' || cur > '21:00';
+    },
+
     get isRentalTimeInvalid() {
-        if (!this.isTodayStart || !this.rentalTime) return false;
+        if (!this.rentalTime) return false;
+        if (this.isOutsideOperatingHours) return true;
+        if (!this.isTodayStart) return false;
         return this.rentalTimeMinutesPast > 15;
     },
 
     handleRentalTimeChange() {
         this.isNowMode = false;
-        if (this.isTodayStart && this.rentalTime && this.rentalTimeMinutesPast > 15) {
+        if (this.isTodayStart && !this.isNowOutsideOperatingHours && this.rentalTime && this.rentalTimeMinutesPast > 15) {
             this.rentalTime = this.currentNowTime;
         }
     },
 
     setRentalHour(newHour) {
-        const currentMinute = (this.rentalTime && this.rentalTime.includes(':')) ? this.rentalTime.split(':')[1] : '00';
+        const currentMinute = newHour === '21'
+            ? '00'
+            : ((this.rentalTime && this.rentalTime.includes(':')) ? this.rentalTime.split(':')[1] : '00');
         this.rentalTime = `${newHour}:${currentMinute}`;
         this.handleRentalTimeChange();
     },
 
     setRentalMinute(newMinute) {
         const currentHour = (this.rentalTime && this.rentalTime.includes(':')) ? this.rentalTime.split(':')[0] : '09';
-        this.rentalTime = `${currentHour}:${newMinute}`;
+        this.rentalTime = currentHour === '21' ? '21:00' : `${currentHour}:${newMinute}`;
         this.handleRentalTimeChange();
     },
 
     isHourDisabled(hh) {
+        const hourNum = parseInt(hh, 10);
+        if (hourNum < 8 || hourNum > 21) return true;
         if (!this.isTodayStart) return false;
         const now = new Date();
-        return parseInt(hh, 10) < now.getHours();
+        return hourNum < now.getHours();
     },
 
     isMinuteDisabled(mm) {
+        const selectedHour = parseInt((this.rentalTime || '09:00').split(':')[0], 10);
+        const minuteNum = parseInt(mm, 10);
+        if (selectedHour === 21 && minuteNum > 0) return true;
         if (!this.isTodayStart) return false;
-        const selectedHour = parseInt((this.rentalTime || '00:00').split(':')[0], 10);
         const now = new Date();
         if (selectedHour < now.getHours()) return true;
         if (selectedHour > now.getHours()) return false;
-        return parseInt(mm, 10) < Math.max(0, now.getMinutes() - 15);
+        return minuteNum < Math.max(0, now.getMinutes() - 15);
     },
 
     get durationDays() {
@@ -320,6 +344,11 @@
     },
 
     setNowTime() {
+        if (this.isNowOutsideOperatingHours) {
+            this.rentalTime = '09:00';
+            this.isNowMode = false;
+            return;
+        }
         const d = new Date();
         const h = String(d.getHours()).padStart(2, '0');
         const m = String(d.getMinutes()).padStart(2, '0');
@@ -365,7 +394,7 @@
         item.quantity = Math.min(max, Math.max(1, item.quantity + delta));
     },
 
-    handleFileUpload(event, type) {
+        async handleFileUpload(event, type) {
         const file = event.target.files[0];
         if (!file) return;
 
@@ -394,9 +423,36 @@
             this.stepErrors = [];
         };
         reader.readAsDataURL(file);
+
+        // Simpan file ke temporary session storage server agar tidak hilang jika halaman di-refresh atau gagal validasi
+        try {
+            const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '{{ csrf_token() }}';
+            const formData = new FormData();
+            formData.append('type', type);
+            formData.append('file', file);
+
+            const res = await fetch(this.tempUploadUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: formData,
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.preview_url) {
+                    if (type === 'ktp') this.ktpPreview = data.preview_url;
+                    if (type === 'selfie') this.selfiePreview = data.preview_url;
+                }
+            }
+        } catch (err) {
+            // Tetap izinkan pengiriman normal form jika upload sementara gagal
+        }
     },
 
-    removeFile(type) {
+    async removeFile(type) {
         if (type === 'ktp') {
             this.ktpPreview = null;
             const input = document.getElementById('identity_document_image');
@@ -406,6 +462,18 @@
             const input = document.getElementById('face_image');
             if (input) input.value = '';
         }
+
+        try {
+            const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '{{ csrf_token() }}';
+            await fetch(`${this.tempRemoveBaseUrl}/${type}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+        } catch (err) {}
     },
 
     validateStep(step) {
@@ -415,6 +483,9 @@
             if (!this.periodEnd) errs.push('Tanggal selesai sewa wajib dipilih.');
             if (this.periodStart && this.periodEnd && new Date(this.periodEnd) <= new Date(this.periodStart)) {
                 errs.push('Tanggal selesai sewa minimal 1 hari (H+1) setelah tanggal mulai.');
+            }
+            if (this.isOutsideOperatingHours) {
+                errs.push('Jam pengambilan/pengiriman harus berada dalam jam operasional toko (08:00 - 21:00 WIB).');
             }
             if (this.isTodayStart && this.rentalTime && this.rentalTimeMinutesPast > 15) {
                 errs.push('Rencana jam sewa tidak boleh menggunakan waktu yang sudah lewat (minimal pukul ' + this.currentNowTime + ' WIB untuk hari ini).');
@@ -446,8 +517,9 @@
                 if (!this.fullName || this.fullName.trim().length < 3) {
                     errs.push('Nama lengkap sesuai KTP wajib diisi.');
                 }
-                if (!this.identityNumber || this.identityNumber.trim().length < 8) {
-                    errs.push('Nomor KTP minimal 8 digit.');
+                const cleanNik = (this.identityNumber || '').trim();
+                if (!/^\d{16}$/.test(cleanNik)) {
+                    errs.push('Nomor KTP / NIK wajib terdiri dari tepat 16 digit angka.');
                 }
                 if (!this.identityAddress || this.identityAddress.trim().length < 10) {
                     errs.push('Alamat sesuai KTP minimal 10 karakter.');
@@ -472,7 +544,7 @@
 
     goToStep(targetStep) {
         // Auto-snap waktu sewa jika memilih hari ini dan berada dalam toleransi 15 menit atau mode Sekarang
-        if (this.isTodayStart && this.rentalTime && (this.isNowMode || (this.rentalTimeMinutesPast > 0 && this.rentalTimeMinutesPast <= 15))) {
+        if (this.isTodayStart && !this.isNowOutsideOperatingHours && this.rentalTime && (this.isNowMode || (this.rentalTimeMinutesPast > 0 && this.rentalTimeMinutesPast <= 15))) {
             this.rentalTime = this.currentNowTime;
         }
         this.stepErrors = [];
@@ -498,7 +570,7 @@
 
     handleSubmit(e) {
         // Auto-snap waktu sewa jika memilih hari ini dan berada dalam toleransi 15 menit atau mode Sekarang
-        if (this.isTodayStart && this.rentalTime && (this.isNowMode || (this.rentalTimeMinutesPast > 0 && this.rentalTimeMinutesPast <= 15))) {
+        if (this.isTodayStart && !this.isNowOutsideOperatingHours && this.rentalTime && (this.isNowMode || (this.rentalTimeMinutesPast > 0 && this.rentalTimeMinutesPast <= 15))) {
             this.rentalTime = this.currentNowTime;
         }
         this.stepErrors = [];
@@ -518,7 +590,7 @@
         }
 
         this.isSubmitting = true;
-        this.clearDraft();
+        this.saveDraft();
     }
 } })()">
 
@@ -561,7 +633,7 @@
                 <svg class="w-5 h-5 text-primary-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <span>Draf formulir Anda dipulihkan otomatis ke <b>Langkah <span x-text="currentStep"></span></b>. Seluruh data teks yang Anda ketik tetap terjaga.</span>
+                <span>Draf formulir Anda dipulihkan otomatis ke <b>Langkah <span x-text="currentStep"></span></b>. Data inputan dan foto identitas sementara tetap terjaga.</span>
             </div>
             <button type="button" @click="resetDraft()" class="text-primary-700 hover:text-primary-950 font-bold underline cursor-pointer ml-3 shrink-0 text-xs">
                 Ulangi dari Awal
@@ -882,7 +954,7 @@
                                                         :value="(rentalTime || '09:00').split(':')[0]"
                                                         @change="setRentalHour($event.target.value)"
                                                         class="bg-gray-50 hover:bg-primary-50/70 rounded-lg border-0 py-1 pl-2 pr-6 text-sm sm:text-base font-extrabold text-gray-900 focus:ring-1 focus:ring-primary-500 cursor-pointer tabular-nums">
-                                                    @for($h = 0; $h < 24; $h++)
+                                                    @for($h = 8; $h <= 21; $h++)
                                                         @php $hh = str_pad((string) $h, 2, '0', STR_PAD_LEFT); @endphp
                                                         <option value="{{ $hh }}" :disabled="isHourDisabled('{{ $hh }}')">{{ $hh }}</option>
                                                     @endfor
@@ -906,17 +978,25 @@
                                             </span>
                                         </div>
                                     </div>
-                                    <p x-show="isRentalTimeInvalid" class="text-[11px] text-red-600 font-semibold flex items-center gap-1">
+                                    <p x-show="isOutsideOperatingHours" x-cloak class="text-[11px] text-red-600 font-semibold flex items-center gap-1">
+                                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                        <span>Di luar jam operasional toko (08:00 - 21:00 WIB).</span>
+                                    </p>
+                                    <p x-show="!isOutsideOperatingHours && isRentalTimeInvalid" x-cloak class="text-[11px] text-red-600 font-semibold flex items-center gap-1">
                                         <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                         <span>Jam ini sudah lewat untuk hari ini. Minimal pukul <strong x-text="currentNowTime"></strong> WIB.</span>
                                     </p>
+                                    <p class="text-[11px] text-gray-500 font-medium">Jam operasional toko: <strong>08:00 - 21:00 WIB</strong></p>
                                 </div>
 
                                 <!-- Shortcut chips -->
                                 <div class="flex flex-wrap gap-1.5 text-[11px]">
                                     <button type="button"
-                                            @click="setNowTime()"
-                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:border-primary-300 hover:text-primary-600 font-semibold text-gray-600 transition-colors shadow-2xs cursor-pointer">
+                                            @click="!isNowOutsideOperatingHours && setNowTime()"
+                                            :disabled="isNowOutsideOperatingHours"
+                                            :title="isNowOutsideOperatingHours ? 'Waktu saat ini di luar jam operasional toko (08:00 - 21:00 WIB)' : 'Pilih waktu sekarang'"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors shadow-2xs"
+                                            :class="isNowOutsideOperatingHours ? 'opacity-40 cursor-not-allowed bg-gray-100 text-gray-400 border-gray-200 line-through' : 'border-gray-200 bg-white hover:border-primary-300 hover:text-primary-600 font-semibold text-gray-600 cursor-pointer'">
                                         <svg class="w-3.5 h-3.5 text-gray-400 group-hover:text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                         <span>Sekarang</span>
                                     </button>
@@ -1435,8 +1515,14 @@
                                 @enderror
                             </div>
                             <div>
-                                <label for="identity_number" class="block text-xs font-bold text-gray-700 mb-1.5 uppercase">Nomor KTP / NIK <span class="text-red-500">*</span></label>
-                                <input type="text" id="identity_number" name="identity_number" x-model="identityNumber" inputmode="numeric" pattern="[0-9]*" maxlength="16" autocomplete="off" value="{{ old('identity_number', $defaultIdentityNumber) }}" class="w-full border border-gray-200 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold text-gray-900 focus:ring-primary-500 focus:border-primary-500" placeholder="16 digit nomor NIK KTP" :required="!useExistingIdentity">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label for="identity_number" class="block text-xs font-bold text-gray-700 uppercase">Nomor KTP / NIK <span class="text-red-500">*</span></label>
+                                    <span class="text-[11px] font-mono font-semibold"
+                                          :class="identityNumber.length === 16 && /^\d{16}$/.test(identityNumber) ? 'text-emerald-600' : 'text-gray-400'"
+                                          x-text="(identityNumber ? identityNumber.length : 0) + '/16 digit'"></span>
+                                </div>
+                                <input type="text" id="identity_number" name="identity_number" x-model="identityNumber" @input="identityNumber = $event.target.value.replace(/[^0-9]/g, '').slice(0, 16)" inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16" autocomplete="off" value="{{ old('identity_number', $defaultIdentityNumber) }}" class="w-full border border-gray-200 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold text-gray-900 focus:ring-primary-500 focus:border-primary-500" placeholder="16 digit angka NIK KTP" :required="!useExistingIdentity">
+                                <p x-show="identityNumber.length > 0 && !/^\d{16}$/.test(identityNumber)" x-cloak class="text-[11px] text-amber-600 mt-1 font-semibold">Nomor KTP / NIK harus terdiri dari tepat 16 digit angka.</p>
                                 @error('identity_number')
                                     <p class="text-xs text-red-600 mt-1 font-semibold">{{ $message }}</p>
                                 @enderror

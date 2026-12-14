@@ -334,7 +334,7 @@
                                         </div>
                                     @endif
                                     <div>
-                                        <a href="{{ route('owner.tenants.index', ['search' => $client?->subdomain]) }}"
+                                        <a href="{{ route('owner.tenants.index', ['search' => $client?->subdomain, 'status' => 'all']) }}"
                                            title="Buka profil usaha tenant di Manajemen Tenant"
                                            class="font-bold text-slate-900 hover:text-orange-600 transition-colors inline-flex items-center gap-1 group">
                                             <span>{{ $client?->business_name ?? 'Tenant Tidak Ditemukan' }}</span>

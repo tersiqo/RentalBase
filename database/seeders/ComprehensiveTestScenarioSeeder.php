@@ -99,7 +99,12 @@ class ComprehensiveTestScenarioSeeder extends Seeder
         $p6 = $products->get(5) ?? $p1;               // Spectra Pump (110rb)
 
         $units = EquipmentUnit::where('client_id', $client->id)->get();
-        $u1 = $units->first();
+        $u1 = $this->resolveUnitForProduct($client, $p1, $units);
+        $u2 = $this->resolveUnitForProduct($client, $p2, $units);
+        $u3 = $this->resolveUnitForProduct($client, $p3, $units);
+        $u4 = $this->resolveUnitForProduct($client, $p4, $units);
+        $u5 = $this->resolveUnitForProduct($client, $p5, $units);
+        $u6 = $this->resolveUnitForProduct($client, $p6, $units);
 
         $defaultAddress = '[DATA CONTOH UJI COBA] Jl. Soekarno Hatta No. 9, Lowokwaru, Kota Malang (Alamat Simulasi)';
         $dummyKtp = 'identity_guarantees/ktp-contoh.jpg';
@@ -474,7 +479,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord2, $p2, 1, 125000.00, 250000.00, $u1);
+            $this->attachItem($ord2, $p2, 1, 125000.00, 250000.00, $u2);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord2->id],
                 [
@@ -505,7 +510,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord3, $p3, 1, 100000.00, 300000.00, $u1);
+            $this->attachItem($ord3, $p3, 1, 100000.00, 300000.00, $u3);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord3->id],
                 [
@@ -536,7 +541,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord4, $p4, 1, 80000.00, 160000.00, $u1);
+            $this->attachItem($ord4, $p4, 1, 80000.00, 160000.00, $u4);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord4->id],
                 [
@@ -577,7 +582,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord5, $p5, 1, 90000.00, 180000.00, $u1);
+            $this->attachItem($ord5, $p5, 1, 90000.00, 180000.00, $u5);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord5->id],
                 [
@@ -674,7 +679,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord7, $p6, 1, 110000.00, 440000.00, $u1);
+            $this->attachItem($ord7, $p6, 1, 110000.00, 440000.00, $u6);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord7->id],
                 [
@@ -729,7 +734,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord8, $p2, 1, 125000.00, 375000.00, $u1);
+            $this->attachItem($ord8, $p2, 1, 125000.00, 375000.00, $u2);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord8->id],
                 [
@@ -772,7 +777,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord9, $p5, 1, 90000.00, 270000.00, $u1);
+            $this->attachItem($ord9, $p5, 1, 90000.00, 270000.00, $u5);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord9->id],
                 [
@@ -830,7 +835,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord10, $p4, 1, 80000.00, 160000.00, $u1);
+            $this->attachItem($ord10, $p4, 1, 80000.00, 160000.00, $u4);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord10->id],
                 [
@@ -937,7 +942,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord12, $p2, 1, 125000.00, 375000.00, $u1);
+            $this->attachItem($ord12, $p2, 1, 125000.00, 375000.00, $u2);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord12->id],
                 [
@@ -954,7 +959,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
             $dmgRep12 = DamageReport::updateOrCreate(
                 ['order_id' => $ord12->id],
                 [
-                    'equipment_unit_id' => $u1?->id ?? 1,
+                    'equipment_unit_id' => $u2?->id ?? $u1?->id ?? 1,
                     'description' => '[CONTOH PENGUJIAN]: Busa pegangan handle robek cukup panjang.',
                     'image' => 'damages/busa-rusak.jpg',
                     'reported_by' => $admin->id,
@@ -987,7 +992,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord13, $p3, 1, 100000.00, 300000.00, $u1);
+            $this->attachItem($ord13, $p3, 1, 100000.00, 300000.00, $u3);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord13->id],
                 [
@@ -1004,7 +1009,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
             $dmgRep13 = DamageReport::updateOrCreate(
                 ['order_id' => $ord13->id],
                 [
-                    'equipment_unit_id' => $u1?->id ?? 1,
+                    'equipment_unit_id' => $u3?->id ?? $u1?->id ?? 1,
                     'description' => '[CONTOH PENGUJIAN]: Noda tumpahan susu pada alas matras box bayi yang sulit dihilangkan.',
                     'image' => 'damages/noda-dudukan.jpg',
                     'reported_by' => $admin->id,
@@ -1037,7 +1042,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord14, $p6, 1, 110000.00, 220000.00, $u1);
+            $this->attachItem($ord14, $p6, 1, 110000.00, 220000.00, $u6);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord14->id],
                 [
@@ -1054,7 +1059,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
             $dmgRep14 = DamageReport::updateOrCreate(
                 ['order_id' => $ord14->id],
                 [
-                    'equipment_unit_id' => $u1?->id ?? 1,
+                    'equipment_unit_id' => $u6?->id ?? $u1?->id ?? 1,
                     'description' => '[CONTOH PENGUJIAN]: Tutup corong pompa asi retak.',
                     'image' => 'damages/kanopi-retak.jpg',
                     'reported_by' => $admin->id,
@@ -1132,7 +1137,7 @@ class ComprehensiveTestScenarioSeeder extends Seeder
                     'refund_status' => 'tidak_ada',
                 ]
             );
-            $this->attachItem($ord16, $p5, 1, 90000.00, 180000.00, $u1);
+            $this->attachItem($ord16, $p5, 1, 90000.00, 180000.00, $u5);
             IdentityGuarantee::updateOrCreate(
                 ['order_id' => $ord16->id],
                 [
@@ -1198,6 +1203,27 @@ class ComprehensiveTestScenarioSeeder extends Seeder
         }
     }
 
+    private function resolveUnitForProduct(Client $client, Product $product, \Illuminate\Support\Collection $units): ?EquipmentUnit
+    {
+        $matched = $units->firstWhere('product_id', $product->id);
+        if ($matched) {
+            return $matched;
+        }
+
+        return EquipmentUnit::firstOrCreate(
+            [
+                'client_id' => $client->id,
+                'product_id' => $product->id,
+                'unit_code' => 'UNIT-SIM-' . $product->id . '-01',
+            ],
+            [
+                'serial_number' => 'SN-SIM-' . str_pad((string) $product->id, 4, '0', STR_PAD_LEFT),
+                'condition' => 'baik',
+                'status' => 'tersedia',
+            ]
+        );
+    }
+
     private function attachItem(Order $order, Product $product, int $qty, float $price, float $subtotal, ?EquipmentUnit $unit = null): void
     {
         $item = OrderItem::updateOrCreate(
@@ -1213,6 +1239,10 @@ class ComprehensiveTestScenarioSeeder extends Seeder
         );
 
         if ($unit) {
+            OrderItemUnit::where('order_item_id', $item->id)
+                ->where('equipment_unit_id', '!=', $unit->id)
+                ->delete();
+
             OrderItemUnit::firstOrCreate([
                 'order_item_id' => $item->id,
                 'equipment_unit_id' => $unit->id,

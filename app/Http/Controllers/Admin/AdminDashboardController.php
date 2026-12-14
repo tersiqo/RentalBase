@@ -239,6 +239,8 @@ class AdminDashboardController extends Controller
             ->limit(7)
             ->get();
 
+        $manualModalData = OrderController::getManualOrderModalData($clientId);
+
         return view('admin.dashboard', array_merge([
             'client'                   => $client,
             'user'                     => $user,
@@ -261,7 +263,7 @@ class AdminDashboardController extends Controller
             'todayReturns'             => $todayReturns,
             'totalPengirimanHariIni'   => $totalPengirimanHariIni,
             'totalPengembalianHariIni' => $totalPengembalianHariIni,
-        ], $dashboardCounts));
+        ], $dashboardCounts, $manualModalData));
     }
 
     public function logout(Request $request)

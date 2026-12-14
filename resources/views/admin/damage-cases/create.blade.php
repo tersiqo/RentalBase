@@ -89,7 +89,7 @@
                         @foreach($orders as $ord)
                             <option value="{{ $ord->id }}"
                                     data-customer="{{ $ord->user->name ?? 'Penyewa' }}"
-                                    data-email="{{ $ord->user->email ?? '-' }}"
+                                    data-email="{{ $ord->user->display_email ?? '-' }}"
                                     data-status="{{ $ord->status_label }}"
                                     {{ old('order_id', $selectedOrderId) == $ord->id ? 'selected' : '' }}>
                                 {{ $ord->order_number ?? ('ORD-' . $ord->id) }} — {{ $ord->user->name ?? 'Penyewa' }} ({{ $ord->status_label }})

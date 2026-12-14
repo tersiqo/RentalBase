@@ -42,7 +42,9 @@
         plan_name: 'starter',
         status: 'aktif',
         billing_cycle: 'monthly',
-        end_date: ''
+        end_date: '',
+        max_products: '',
+        max_users: ''
     },
     subUrl: '',
 
@@ -87,10 +89,24 @@
             status: tenant.subscription?.status || 'aktif',
             is_nonaktif: tenant.subscription?.status === 'nonaktif',
             billing_cycle: tenant.subscription?.billing_cycle || 'monthly',
-            end_date: tenant.subscription?.end_date_raw || ''
+            end_date: tenant.subscription?.end_date_raw || '',
+            max_products: tenant.subscription?.max_products !== null && tenant.subscription?.max_products !== undefined ? tenant.subscription.max_products : '',
+            max_users: tenant.subscription?.max_users || ''
         };
         this.subUrl = '{{ url('/owner/tenants') }}/' + tenant.id + '/subscription';
         this.showSubModal = true;
+    },
+
+    onSubPlanChange(plan) {
+        const defaults = {
+            starter: { products: 10, users: 1 },
+            business: { products: 50, users: 3 },
+            professional: { products: 9999, users: 10 }
+        };
+        if (defaults[plan]) {
+            this.subTenant.max_products = defaults[plan].products;
+            this.subTenant.max_users = defaults[plan].users;
+        }
     },
 
     computeSubStatus() {
@@ -1118,24 +1134,42 @@
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <label class="border rounded-xl p-3 text-center cursor-pointer transition-all"
                                        :class="subTenant.plan_name === 'starter' ? 'bg-orange-50 border-orange-500 ring-1 ring-orange-500 text-orange-700 font-bold' : 'border-slate-200 text-slate-700 hover:bg-slate-50'">
-                                    <input type="radio" name="plan_name" value="starter" x-model="subTenant.plan_name" class="sr-only">
+                                    <input type="radio" name="plan_name" value="starter" x-model="subTenant.plan_name" @change="onSubPlanChange('starter')" class="sr-only">
                                     <span class="block font-bold">Starter</span>
                                     <span class="text-[10px] text-slate-400 block mt-0.5">Gratis (10 Produk, 1 Admin)</span>
                                 </label>
 
                                 <label class="border rounded-xl p-3 text-center cursor-pointer transition-all"
                                        :class="subTenant.plan_name === 'business' ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500 text-blue-700 font-bold' : 'border-slate-200 text-slate-700 hover:bg-slate-50'">
-                                    <input type="radio" name="plan_name" value="business" x-model="subTenant.plan_name" class="sr-only">
+                                    <input type="radio" name="plan_name" value="business" x-model="subTenant.plan_name" @change="onSubPlanChange('business')" class="sr-only">
                                     <span class="block font-bold">Business</span>
                                     <span class="text-[10px] text-slate-400 block mt-0.5">Rp 99k (50 Produk, 3 Admin)</span>
                                 </label>
 
                                 <label class="border rounded-xl p-3 text-center cursor-pointer transition-all"
                                        :class="subTenant.plan_name === 'professional' ? 'bg-purple-50 border-purple-500 ring-1 ring-purple-500 text-purple-700 font-bold' : 'border-slate-200 text-slate-700 hover:bg-slate-50'">
-                                    <input type="radio" name="plan_name" value="professional" x-model="subTenant.plan_name" class="sr-only">
+                                    <input type="radio" name="plan_name" value="professional" x-model="subTenant.plan_name" @change="onSubPlanChange('professional')" class="sr-only">
                                     <span class="block font-bold">Professional</span>
                                     <span class="text-[10px] text-slate-400 block mt-0.5">Rp 249k (Unlimited, 10 Admin)</span>
                                 </label>
+                            </div>
+                        </div>
+
+                        {{-- Pengaturan Batas Kuota Manual --}}
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                            <div>
+                                <label class="font-bold text-slate-700 block mb-1">Kuota Maks. Produk</label>
+                                <input type="number" name="max_products" min="0" x-model="subTenant.max_products"
+                                       placeholder="Default paket"
+                                       class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500">
+                                <span class="text-[10px] text-slate-400 block mt-1">Kosongkan untuk batas bawaan paket.</span>
+                            </div>
+                            <div>
+                                <label class="font-bold text-slate-700 block mb-1">Kuota Maks. Akun Admin</label>
+                                <input type="number" name="max_users" min="1" x-model="subTenant.max_users"
+                                       placeholder="Default paket"
+                                       class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500">
+                                <span class="text-[10px] text-slate-400 block mt-1">Kosongkan untuk batas bawaan paket.</span>
                             </div>
                         </div>
 

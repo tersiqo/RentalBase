@@ -2,11 +2,25 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class EquipmentUnit extends Model
 {
+    public const NON_ALLOCATABLE_STATUSES = [
+        'rusak',
+        'maintenance',
+        'tidak_tersedia',
+        'lost',
+        'inactive',
+    ];
+
     protected $guarded = [];
+
+    protected $attributes = [
+        'condition' => 'baik',
+        'status' => 'tersedia',
+    ];
 
     public function client()
     {
@@ -59,6 +73,31 @@ class EquipmentUnit extends Model
     }
 
     /**
+     * Scope unit fisik yang layak sewa dan boleh dialokasikan ke pesanan.
+     */
+    public function scopeAllocatable(Builder $query): Builder
+    {
+        return $query
+            ->whereNotIn($query->qualifyColumn('status'), self::NON_ALLOCATABLE_STATUSES)
+            ->where($query->qualifyColumn('condition'), 'baik');
+    }
+
+    /**
+     * Periksa apakah unit fisik layak sewa dan boleh dialokasikan berdasarkan status & kondisi.
+     */
+    public function isAllocatable(): bool
+    {
+        $status = strtolower(trim((string) ($this->status ?? '')));
+        $condition = strtolower(trim((string) ($this->condition ?? '')));
+
+        if (in_array($status, self::NON_ALLOCATABLE_STATUSES, true)) {
+            return false;
+        }
+
+        return $condition === 'baik';
+    }
+
+    /**
      * Sinkronisasi status fisik unit di database ('disewa' vs 'tersedia')
      * berdasarkan apakah unit saat ini sedang aktif disewa/berada di tangan customer.
      */
@@ -66,7 +105,7 @@ class EquipmentUnit extends Model
     {
         $currentStatus = strtolower((string) ($this->status ?? 'tersedia'));
 
-        if (in_array($currentStatus, ['rusak', 'maintenance'])) {
+        if (in_array($currentStatus, self::NON_ALLOCATABLE_STATUSES, true)) {
             return;
         }
 
@@ -87,7 +126,7 @@ class EquipmentUnit extends Model
      */
     public function isAvailableForPeriod($startDate, $endDate, $excludeOrderId = null): bool
     {
-        if (in_array(strtolower((string) $this->status), ['rusak', 'maintenance'])) {
+        if (! $this->isAllocatable()) {
             return false;
         }
 

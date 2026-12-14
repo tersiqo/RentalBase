@@ -4,6 +4,8 @@ namespace App\Livewire\Customer;
 
 use App\Models\Client;
 use App\Models\Product;
+use App\Services\CartService;
+use App\Services\TenantAccessGuard;
 use Carbon\Carbon;
 use Livewire\Component;
 
@@ -33,9 +35,7 @@ class CartPage extends Component
             ]));
         }
 
-        $this->client = Client::where('subdomain', $subdomain)
-            ->where('status', 'aktif')
-            ->firstOrFail();
+        $this->client = Client::where('subdomain', $subdomain)->firstOrFail();
 
         session()->put('active_client_id', $this->client->id);
         session()->put('active_client_subdomain', $this->client->subdomain);
@@ -59,18 +59,29 @@ class CartPage extends Component
 
     public function loadCart()
     {
-        $allCart = session()->get('cart', []);
+        $allCart = CartService::getCart();
 
-        $this->cart = collect($allCart)->filter(function ($item) {
+        $clientId = (int) $this->client->id;
+
+        $this->cart = collect($allCart)->map(function ($item) use ($clientId) {
+            $product = isset($item['product_id']) ? Product::find($item['product_id']) : null;
+
             if (isset($item['client_id'])) {
-                return (int) $item['client_id'] === (int) $this->client->id;
+                if ((int) $item['client_id'] !== $clientId) {
+                    return null;
+                }
+            } elseif (! $product || (int) $product->client_id !== $clientId) {
+                return null;
             }
-            if (isset($item['product_id'])) {
-                $prod = \App\Models\Product::find($item['product_id']);
-                return $prod && (int) $prod->client_id === (int) $this->client->id;
-            }
-            return false;
-        })->all();
+
+            $item['available_units'] = $product
+                && (int) $product->client_id === $clientId
+                && $product->status === 'aktif'
+                    ? $product->getAvailableUnitsForPeriod($item['start_date'] ?? null, $item['end_date'] ?? null)
+                    : 0;
+
+            return $item;
+        })->filter()->all();
 
         // Ensure selectedItems only contains valid hashes and is sequentially indexed
         $validHashes = array_keys($this->cart);
@@ -114,10 +125,10 @@ class CartPage extends Component
 
     public function removeItem($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             unset($cart[$hash]);
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
 
         $this->loadCart();
@@ -126,12 +137,12 @@ class CartPage extends Component
 
     public function updateQuantity($hash, $newQuantity)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             $quantity = max(1, (int) $newQuantity);
             $cart[$hash]['quantity'] = $quantity;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $quantity;
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -139,11 +150,11 @@ class CartPage extends Component
 
     public function incrementQuantity($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash])) {
             $cart[$hash]['quantity']++;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $cart[$hash]['quantity'];
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -151,11 +162,11 @@ class CartPage extends Component
 
     public function decrementQuantity($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (isset($cart[$hash]) && $cart[$hash]['quantity'] > 1) {
             $cart[$hash]['quantity']--;
             $cart[$hash]['subtotal'] = $cart[$hash]['price'] * $cart[$hash]['duration_days'] * $cart[$hash]['quantity'];
-            session()->put('cart', $cart);
+            CartService::putCart($cart);
         }
         $this->loadCart();
         $this->dispatch('cart-updated');
@@ -163,7 +174,7 @@ class CartPage extends Component
 
     public function openEditDateModal($hash)
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (! isset($cart[$hash])) {
             return;
         }
@@ -217,7 +228,7 @@ class CartPage extends Component
             return;
         }
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         if (! isset($cart[$this->editingHash])) {
             $this->closeEditDateModal();
             return;
@@ -279,7 +290,7 @@ class CartPage extends Component
             )));
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->loadCart();
         $this->dispatch('cart-updated');
         $this->closeEditDateModal();
@@ -288,7 +299,16 @@ class CartPage extends Component
 
     public function proceedToCheckout()
     {
-        $cart = session()->get('cart', []);
+        $this->client = Client::findOrFail($this->client->id);
+
+        if (TenantAccessGuard::isLocked($this->client)) {
+            session()->flash('error', 'Toko sedang tidak beroperasi dan belum dapat menerima pesanan baru.');
+
+            return;
+        }
+
+        $this->loadCart();
+        $cart = $this->cart;
 
         if (empty($this->selectedItems)) {
             session()->flash('error', 'Pilih minimal satu item sebelum melanjutkan ke checkout.');
@@ -303,6 +323,21 @@ class CartPage extends Component
             session()->flash('error', 'Item yang dipilih tidak valid. Silakan pilih ulang.');
 
             return;
+        }
+
+        foreach ($selected as $hash) {
+            $item = $cart[$hash];
+            $quantity = (int) ($item['quantity'] ?? 0);
+            $available = (int) ($item['available_units'] ?? 0);
+
+            if ($quantity < 1 || $quantity > $available) {
+                session()->flash(
+                    'error',
+                    "Stok {$item['name']} untuk rentang tanggal ini berubah. Diminta {$quantity} unit, tersedia {$available}. Kurangi jumlah atau pilih tanggal lain."
+                );
+
+                return;
+            }
         }
 
         $periods = [];
@@ -324,6 +359,18 @@ class CartPage extends Component
 
     public function render()
     {
+        $this->client = Client::findOrFail($this->client->id);
+        $isTenantLocked = TenantAccessGuard::isLocked($this->client);
+        $unavailableItems = collect($this->cart)
+            ->filter(fn ($item) => (int) ($item['quantity'] ?? 0) > (int) ($item['available_units'] ?? 0))
+            ->values();
+        $hasUnavailableSelection = collect($this->selectedItems)->contains(function ($hash) {
+            $item = $this->cart[$hash] ?? null;
+
+            return $item && (int) ($item['quantity'] ?? 0) > (int) ($item['available_units'] ?? 0);
+        });
+        $checkoutUnavailable = $isTenantLocked || $hasUnavailableSelection;
+
         $grandTotal = 0;
         $totalDeposit = 0;
         $selectedCount = 0;
@@ -351,6 +398,9 @@ class CartPage extends Component
             'grandTotal' => $grandTotal,
             'totalDeposit' => $totalDeposit,
             'selectedCount' => $selectedCount,
+            'isTenantLocked' => $isTenantLocked,
+            'unavailableItems' => $unavailableItems,
+            'checkoutUnavailable' => $checkoutUnavailable,
         ])->extends('layouts.customer', ['client' => $this->client])->section('content');
     }
 }

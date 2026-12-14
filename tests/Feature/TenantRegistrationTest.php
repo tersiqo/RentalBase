@@ -54,11 +54,11 @@ class TenantRegistrationTest extends TestCase
         $user->refresh();
         $this->assertEquals('pending_setup', $user->status);
 
-        // Client created with status menunggu_verifikasi
+        // Data tahap 2 belum masuk antrean Owner: tetap draft/pending_setup
         $this->assertDatabaseHas('clients', [
             'business_name' => 'Rental Maju Jaya',
             'subdomain' => 'majujaya',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
 
         // Visiting /register-tenant now shows setup-theme
@@ -133,30 +133,143 @@ class TenantRegistrationTest extends TestCase
         $freshRegisterPage->assertSee('Pendaftaran admin rental');
     }
 
-    public function test_direct_full_registration_redirects_to_login_with_flash_message(): void
+    public function test_direct_professional_registration_without_proof_is_rejected(): void
     {
-        $response = $this->post('/register-tenant', [
-            'username' => 'budiutomo',
-            'email' => 'budi@example.com',
+        $response = $this->postJson('/register-tenant', [
+            'username' => 'bypassprofessional',
+            'email' => 'bypass-professional@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-            'business_name' => 'Kamera Budi Rental',
-            'subdomain' => 'budikamera',
-            'description' => 'Sewa kamera profesional',
+            'business_name' => 'Professional Bypass Rental',
+            'subdomain' => 'professionalbypass',
+            'description' => 'Percobaan bypass paket profesional',
             'phone' => '081298765432',
             'address' => 'Bandung',
-            'plan_name' => 'business',
+            'plan_name' => 'professional',
             'terms' => '1',
         ]);
 
-        $response->assertRedirect('/login');
-        $response->assertSessionHas('success', 'Pendaftaran berhasil diajukan. Silakan tunggu verifikasi dari Owner. Informasi persetujuan akan dikirimkan melalui email Anda.');
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors('registration_flow');
 
         $this->assertGuest();
-        $this->assertDatabaseHas('client_registrations', [
-            'subdomain' => 'budikamera',
-            'status' => 'menunggu_verifikasi',
+        $this->assertDatabaseMissing('users', ['email' => 'bypass-professional@example.com']);
+        $this->assertDatabaseMissing('clients', ['subdomain' => 'professionalbypass']);
+        $this->assertDatabaseMissing('client_registrations', ['subdomain' => 'professionalbypass']);
+        $this->assertDatabaseMissing('subscriptions', ['plan_name' => 'professional']);
+    }
+
+    public function test_setup_theme_restores_saved_custom_color_when_returning_from_payment(): void
+    {
+        $this->withoutVite();
+
+        $client = Client::create([
+            'business_name' => 'Toko Warna Custom',
+            'subdomain' => 'tokowarnacustom',
+            'status' => 'pending_setup',
+            'theme_color' => '#12AB34',
         ]);
+
+        $admin = User::factory()->create([
+            'client_id' => $client->id,
+            'role' => 'admin_rental',
+            'status' => 'pending_setup',
+        ]);
+
+        $response = $this->actingAs($admin)->get('/register-tenant?step=theme');
+
+        $response->assertOk();
+        $response->assertViewIs('auth.setup-theme');
+        $response->assertSee('12AB34');
+    }
+
+    public function test_logout_still_cleans_up_an_unfinished_new_registration(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Toko Belum Selesai',
+            'subdomain' => 'tokobelumselesai',
+            'status' => 'pending_setup',
+        ]);
+
+        $user = User::create([
+            'name' => 'draftlogout',
+            'email' => 'draft-logout@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'pending_setup',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'pending_setup',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Toko Belum Selesai',
+            'subdomain' => 'tokobelumselesai',
+            'plan_name' => 'starter',
+            'admin_name' => 'Draft Logout',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'pending_setup',
+            'payment_status' => 'gratis',
+        ]);
+
+        $this->actingAs($user)->post('/logout')->assertRedirect();
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('clients', ['id' => $client->id]);
+        $this->assertDatabaseMissing('subscriptions', ['id' => $subscription->id]);
+        $this->assertDatabaseMissing('client_registrations', ['id' => $registration->id]);
+    }
+
+    public function test_setup_stage_does_not_enter_owner_verification_queue(): void
+    {
+        $this->withoutVite();
+
+        $user = User::create([
+            'name' => 'draftadmin',
+            'email' => 'draft@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'status' => 'pending_setup',
+        ]);
+
+        $response = $this->actingAs($user)->post('/register-tenant', [
+            'business_name' => 'Toko Draft Tidak Lengkap',
+            'subdomain' => 'draftbelumlengkap',
+            'description' => 'Pendaftaran masih tahap setup',
+            'owner_name' => 'Draft Admin',
+            'phone' => '081234567890',
+            'address' => 'Jl. Draft No. 1',
+            'plan_name' => 'starter',
+            'terms' => '1',
+        ]);
+
+        $response->assertRedirect('/register-tenant');
+
+        $this->assertDatabaseHas('client_registrations', [
+            'subdomain' => 'draftbelumlengkap',
+            'status' => 'pending_setup',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Owner Queue Test',
+            'email' => 'owner-queue@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'owner',
+            'status' => 'aktif',
+        ]);
+
+        $this->actingAs($owner)->get('/owner/registrations')
+            ->assertOk()
+            ->assertDontSee('Toko Draft Tidak Lengkap');
     }
 
     public function test_failed_validation_does_not_redirect_to_login_and_preserves_input(): void
@@ -262,7 +375,7 @@ class TenantRegistrationTest extends TestCase
         $this->assertEquals($client->logo, $user->avatar);
     }
 
-    public function test_direct_registration_saves_logo_to_both_client_and_user_avatar(): void
+    public function test_direct_registration_with_logo_is_still_rejected(): void
     {
         Storage::fake('public');
 
@@ -283,21 +396,12 @@ class TenantRegistrationTest extends TestCase
             'terms' => '1',
         ]);
 
-        $response->assertRedirect('/login');
-
-        $client = Client::where('subdomain', 'suryarental')->first();
-        $this->assertNotNull($client);
-        $this->assertNotNull($client->logo);
-        /** @var \Illuminate\Filesystem\FilesystemAdapter $storage */
-        $storage = Storage::disk('public');
-        $storage->assertExists((string) $client->logo);
-
-        $user = User::where('email', 'surya@example.com')->first();
-        $this->assertNotNull($user);
-        $this->assertEquals($client->logo, $user->avatar);
+        $response->assertStatus(422);
+        $this->assertDatabaseMissing('users', ['email' => 'surya@example.com']);
+        $this->assertDatabaseMissing('clients', ['subdomain' => 'suryarental']);
     }
 
-    public function test_direct_registration_fails_if_subdomain_is_already_taken(): void
+    public function test_direct_registration_with_duplicate_subdomain_is_rejected_before_validation(): void
     {
         Client::create([
             'business_name' => 'Existing Rental',
@@ -305,7 +409,7 @@ class TenantRegistrationTest extends TestCase
             'status' => 'aktif',
         ]);
 
-        $response = $this->post('/register-tenant', [
+        $response = $this->postJson('/register-tenant', [
             'username' => 'suryaadmin2',
             'email' => 'surya2@example.com',
             'password' => 'password123',
@@ -319,13 +423,12 @@ class TenantRegistrationTest extends TestCase
             'terms' => '1',
         ]);
 
-        $response->assertSessionHasErrors(['subdomain']);
-        $this->assertDatabaseMissing('users', [
-            'email' => 'surya2@example.com',
-        ]);
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors('registration_flow');
+        $this->assertDatabaseMissing('users', ['email' => 'surya2@example.com']);
     }
 
-    public function test_direct_registration_fails_if_email_is_already_registered(): void
+    public function test_direct_registration_rejects_existing_email_case_too(): void
     {
         User::create([
             'name' => 'existinguser',
@@ -335,7 +438,7 @@ class TenantRegistrationTest extends TestCase
             'status' => 'aktif',
         ]);
 
-        $response = $this->post('/register-tenant', [
+        $response = $this->postJson('/register-tenant', [
             'username' => 'suryabaru',
             'email' => 'surya@example.com',
             'password' => 'password123',
@@ -347,12 +450,13 @@ class TenantRegistrationTest extends TestCase
             'terms' => '1',
         ]);
 
-        $response->assertSessionHasErrors(['email']);
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors('registration_flow');
     }
 
-    public function test_direct_registration_fails_if_password_confirmation_mismatches(): void
+    public function test_direct_registration_rejects_password_mismatch_before_creation(): void
     {
-        $response = $this->post('/register-tenant', [
+        $response = $this->postJson('/register-tenant', [
             'username' => 'suryabaru',
             'email' => 'surya.valid@example.com',
             'password' => 'password123',
@@ -364,7 +468,9 @@ class TenantRegistrationTest extends TestCase
             'terms' => '1',
         ]);
 
-        $response->assertSessionHasErrors(['password']);
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors('registration_flow');
+        $this->assertDatabaseMissing('users', ['email' => 'surya.valid@example.com']);
     }
 
     public function test_tc_int_mod01_001_registration_page_is_publicly_accessible(): void
@@ -433,12 +539,12 @@ class TenantRegistrationTest extends TestCase
         $this->assertDatabaseHas('clients', [
             'business_name' => 'Maju Rental Abadi',
             'subdomain' => 'majurental',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
         $this->assertDatabaseHas('client_registrations', [
             'subdomain' => 'majurental',
             'admin_email' => 'calonowner@rentalsetup.test',
-            'status' => 'menunggu_verifikasi',
+            'status' => 'pending_setup',
         ]);
     }
 

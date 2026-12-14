@@ -72,7 +72,11 @@ class Order extends Model
 
     public function latestPayment()
     {
-        return $this->hasOne(Payment::class)->latestOfMany();
+        // Hanya pembayaran sewa; denda & kompensasi punya baris payments sendiri
+        // agar kartu pembayaran pesanan tidak tertukar.
+        return $this->hasOne(Payment::class)
+            ->where('payment_type', 'rental')
+            ->latestOfMany();
     }
 
     public function identityGuarantee()
@@ -238,6 +242,14 @@ class Order extends Model
             $feeAmount = (float) ($this->returnModel?->late_fee_amount ?? 0);
             if ($this->returnModel?->late_fee_status === 'menunggu_verifikasi') {
                 return 'Bukti pembayaran denda telah dikirim. Toko sedang memverifikasi pembayaran denda Anda.';
+            }
+
+            if ($this->returnModel?->late_fee_status === 'ditolak') {
+                $reason = trim((string) $this->returnModel?->late_fee_rejection_reason);
+
+                return 'Bukti pembayaran denda Anda ditolak.'
+                    .($reason !== '' ? ' Alasan: '.$reason : '')
+                    .' Silakan unggah ulang bukti transfer denda sebesar Rp '.number_format($feeAmount, 0, ',', '.').'.';
             }
 
             return 'Pesanan memiliki tagihan denda keterlambatan pengembalian sebesar Rp ' . number_format($feeAmount, 0, ',', '.') . '. Silakan lakukan pembayaran dan unggah bukti transfer agar pesanan dapat diselesaikan.';

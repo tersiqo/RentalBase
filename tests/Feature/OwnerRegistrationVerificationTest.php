@@ -9,9 +9,12 @@ use App\Models\ClientRegistration;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GoogleProvider;
 use Tests\TestCase;
 
 class OwnerRegistrationVerificationTest extends TestCase
@@ -131,7 +134,7 @@ class OwnerRegistrationVerificationTest extends TestCase
         ]);
 
         // Email assertions: Mail queued to admin_email
-        Mail::assertQueued(TenantApproved::class, function (TenantApproved $mail) use ($registration) {
+        Mail::assertQueued(TenantApproved::class, function (TenantApproved $mail) {
             return $mail->hasTo('budi@outdoorgear.id')
                 && str_contains($mail->envelope()->subject, 'Outdoor Gear Malang')
                 && $mail->businessName === 'Outdoor Gear Malang';
@@ -407,7 +410,7 @@ class OwnerRegistrationVerificationTest extends TestCase
         ]);
 
         // Assert rejection email was queued to tenant's admin email
-        Mail::assertQueued(TenantRejected::class, function (TenantRejected $mail) use ($reg, $rejectionReason) {
+        Mail::assertQueued(TenantRejected::class, function (TenantRejected $mail) use ($rejectionReason) {
             return $mail->hasTo('wayan@kamerabali.id')
                 && str_contains($mail->envelope()->subject, 'Kamera Bali Rental')
                 && $mail->businessName === 'Kamera Bali Rental'
@@ -556,6 +559,151 @@ class OwnerRegistrationVerificationTest extends TestCase
         $this->assertEquals('pending_setup', $user->status);
     }
 
+    public function test_rejected_tenant_logout_preserves_account_for_later_login(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'status' => 'ditolak',
+        ]);
+
+        $user = User::create([
+            'name' => 'Slamet Tenant',
+            'email' => 'slamet@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'ditolak',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'plan_name' => 'starter',
+            'admin_name' => 'Slamet Tenant',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/logout')->assertRedirect();
+        $this->assertGuest();
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'status' => 'pending_setup']);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('subscriptions', ['id' => $subscription->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('client_registrations', [
+            'id' => $registration->id,
+            'status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_logout_after_updating_rejected_registration_keeps_revision_state(): void
+    {
+        $client = Client::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'status' => 'ditolak',
+        ]);
+
+        $user = User::create([
+            'name' => 'Slamet Tenant',
+            'email' => 'slamet@example.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $client->id,
+            'status' => 'ditolak',
+        ]);
+
+        $subscription = Subscription::create([
+            'client_id' => $client->id,
+            'plan_name' => 'starter',
+            'price' => 0,
+            'billing_cycle' => 'monthly',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+        ]);
+
+        $registration = ClientRegistration::create([
+            'business_name' => 'Slamet Rent Car',
+            'subdomain' => 'slametrent',
+            'plan_name' => 'starter',
+            'admin_name' => 'Slamet Tenant',
+            'admin_email' => $user->email,
+            'admin_password' => $user->password,
+            'status' => 'ditolak',
+            'payment_status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/register-tenant', [
+            'business_name' => 'Slamet Rent Car Revisi',
+            'subdomain' => 'slametrent',
+            'description' => 'Dokumen pendaftaran sudah diperbaiki.',
+            'owner_name' => 'Slamet Tenant',
+            'phone' => '081234567899',
+            'address' => 'Jl. Kebon Jeruk No. 5',
+            'plan_name' => 'starter',
+            'terms' => '1',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->post('/logout')->assertRedirect();
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'status' => 'pending_setup']);
+        $this->assertDatabaseHas('clients', [
+            'id' => $client->id,
+            'business_name' => 'Slamet Rent Car Revisi',
+            'status' => 'ditolak',
+        ]);
+        $this->assertDatabaseHas('subscriptions', ['id' => $subscription->id, 'status' => 'ditolak']);
+        $this->assertDatabaseHas('client_registrations', [
+            'id' => $registration->id,
+            'business_name' => 'Slamet Rent Car Revisi',
+            'status' => 'ditolak',
+            'rejection_reason' => 'Foto identitas dan bukti bayar buram.',
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password123',
+        ])->assertRedirect(route('tenant.register'));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_rejected_tenant_can_view_setup_form_with_rejection_reason_alert(): void
     {
         $this->withoutVite();
@@ -642,7 +790,7 @@ class OwnerRegistrationVerificationTest extends TestCase
         $updateResponse->assertRedirect('/register-tenant');
 
         // Tenant submits updated payment proof
-        $newProof = \Illuminate\Http\UploadedFile::fake()->create('struk_baru.jpg', 150, 'image/jpeg');
+        $newProof = UploadedFile::fake()->create('struk_baru.jpg', 150, 'image/jpeg');
         $paymentResponse = $this->actingAs($user)->post('/register-tenant', [
             'action_step' => 'payment',
             'payment_proof' => $newProof,
@@ -708,10 +856,10 @@ class OwnerRegistrationVerificationTest extends TestCase
         $abstractUser->shouldReceive('getName')->andReturn('Google User');
         $abstractUser->shouldReceive('getEmail')->andReturn('google@example.com');
 
-        $provider = \Mockery::mock(\Laravel\Socialite\Two\GoogleProvider::class);
+        $provider = \Mockery::mock(GoogleProvider::class);
         $provider->shouldReceive('user')->andReturn($abstractUser);
 
-        \Laravel\Socialite\Facades\Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
 
         $response = $this->get('/auth/google/callback');
 
@@ -950,5 +1098,106 @@ class OwnerRegistrationVerificationTest extends TestCase
 
         $response->assertRedirect();
         $response->assertSessionHas('error');
+    }
+
+    public function test_verifying_and_rejecting_registration_create_activity_logs(): void
+    {
+        Mail::fake();
+
+        $clientApprove = Client::create([
+            'business_name' => 'Rental Audit Approve',
+            'subdomain' => 'auditapprove',
+            'status' => 'menunggu_verifikasi',
+        ]);
+        User::create([
+            'name' => 'Admin Approve',
+            'email' => 'approve@audit.test',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $clientApprove->id,
+            'status' => 'menunggu_verifikasi',
+        ]);
+        $regApprove = ClientRegistration::create([
+            'business_name' => 'Rental Audit Approve',
+            'subdomain' => 'auditapprove',
+            'description' => 'Deskripsi approve',
+            'plan_name' => 'starter',
+            'admin_name' => 'Admin Approve',
+            'admin_email' => 'approve@audit.test',
+            'admin_phone' => '081233334444',
+            'admin_password' => Hash::make('password123'),
+            'status' => 'menunggu_verifikasi',
+        ]);
+
+        $this->actingAs($this->owner)->post(route('owner.registrations.verify', $regApprove->id))
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('activity_logs', [
+            'client_id' => $clientApprove->id,
+            'user_id' => $this->owner->id,
+            'module' => 'registrations',
+            'action' => 'registration_approved',
+        ]);
+
+        $clientReject = Client::create([
+            'business_name' => 'Rental Audit Reject',
+            'subdomain' => 'auditreject',
+            'status' => 'menunggu_verifikasi',
+        ]);
+        User::create([
+            'name' => 'Admin Reject',
+            'email' => 'reject@audit.test',
+            'password' => Hash::make('password123'),
+            'role' => 'admin_rental',
+            'client_id' => $clientReject->id,
+            'status' => 'menunggu_verifikasi',
+        ]);
+        $regReject = ClientRegistration::create([
+            'business_name' => 'Rental Audit Reject',
+            'subdomain' => 'auditreject',
+            'description' => 'Deskripsi reject',
+            'plan_name' => 'starter',
+            'admin_name' => 'Admin Reject',
+            'admin_email' => 'reject@audit.test',
+            'admin_phone' => '081255556666',
+            'admin_password' => Hash::make('password123'),
+            'status' => 'menunggu_verifikasi',
+        ]);
+
+        $this->actingAs($this->owner)->post(route('owner.registrations.reject', $regReject->id), [
+            'rejection_reason' => 'Bukti bayar buram',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('activity_logs', [
+            'client_id' => $clientReject->id,
+            'user_id' => $this->owner->id,
+            'module' => 'registrations',
+            'action' => 'registration_rejected',
+        ]);
+    }
+
+    public function test_registration_queue_and_dashboard_handle_multiline_description_safely(): void
+    {
+        $this->withoutVite();
+
+        ClientRegistration::create([
+            'business_name' => "Rental 'Multi' Baris",
+            'description' => "Baris pertama deskripsi\nBaris kedua dengan 'kutip'",
+            'subdomain' => 'multibaris',
+            'plan_name' => 'starter',
+            'admin_name' => 'Admin Multi',
+            'admin_email' => 'multi@test.id',
+            'admin_phone' => '081277778888',
+            'admin_password' => Hash::make('password123'),
+            'status' => 'menunggu_verifikasi',
+        ]);
+
+        $regResponse = $this->actingAs($this->owner)->get(route('owner.registrations.index'));
+        $regResponse->assertStatus(200);
+        $regResponse->assertDontSee("description: 'Baris pertama deskripsi\nBaris kedua", false);
+
+        $dashResponse = $this->actingAs($this->owner)->get(route('owner.dashboard'));
+        $dashResponse->assertStatus(200);
+        $dashResponse->assertDontSee("description: 'Baris pertama deskripsi\nBaris kedua", false);
     }
 }

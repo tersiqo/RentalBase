@@ -359,7 +359,7 @@
     <script>
         document.addEventListener('alpine:init', () => {
             Alpine.data('themeSetup', () => ({
-                theme: '#FF9F43', // Default soft orange
+                theme: @js($client?->theme_color ?? '#FF9F43'),
                 presets: [
                     { name: 'Soft Orange', hex: '#FF9F43' },
                     { name: 'Soft Blue', hex: '#7367F0' },

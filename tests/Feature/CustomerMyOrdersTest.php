@@ -589,6 +589,7 @@ class CustomerMyOrdersTest extends TestCase
             'courier_name' => 'JNE',
             'tracking_number' => 'JNE99887766',
             'return_status' => 'diajukan',
+            'late_fee_status' => 'menunggu_verifikasi',
         ]);
         $this->assertDatabaseHas('notifications', [
             'user_id' => $admin->id,
@@ -607,14 +608,13 @@ class CustomerMyOrdersTest extends TestCase
         $conditionCheckPage->assertStatus(200);
         $conditionCheckPage->assertSee('ORD-SYNC-001');
 
-        // 4. Admin processes the return -> preserves courier/tracking, sets late_fee_status = 'lunas', resets unit to 'tersedia'
-        $processResponse = $this->actingAs($admin)->post('/admin/returns/' . $order->id . '/process', [
-            'late_fee_amount' => 40000,
-            'action_type' => 'normal',
+        // 4. Admin memverifikasi bukti denda -> preserves courier/tracking, sets late_fee_status = 'lunas', resets unit to 'tersedia'
+        $verifyResponse = $this->actingAs($admin)->post('/admin/returns/' . $order->id . '/verify-late-fee', [
+            'decision' => 'terima',
         ]);
 
-        $processResponse->assertRedirect('/admin/returns');
-        $processResponse->assertSessionHas('success');
+        $verifyResponse->assertRedirect('/admin/returns');
+        $verifyResponse->assertSessionHas('success');
 
         $this->assertEquals('selesai', $order->fresh()->status);
         $this->assertEquals('tersedia', $unit->fresh()->status);

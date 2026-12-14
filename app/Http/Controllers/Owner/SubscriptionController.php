@@ -244,6 +244,9 @@ class SubscriptionController extends Controller
             // Jika status tenant sebelumnya dinonaktifkan/ditangguhkan karena expired, aktifkan kembali
             if ($subscription->client && $subscription->client->status !== 'aktif') {
                 $subscription->client->update(['status' => 'aktif']);
+                User::where('client_id', $subscription->client_id)
+                    ->where('role', 'admin_rental')
+                    ->update(['status' => 'aktif']);
             }
 
             // Catat ke ActivityLog
@@ -369,6 +372,9 @@ class SubscriptionController extends Controller
             // Re-aktifkan client jika ditangguhkan/suspended
             if ($subscription->client && $subscription->client->status !== 'aktif') {
                 $subscription->client->update(['status' => 'aktif']);
+                User::where('client_id', $subscription->client_id)
+                    ->where('role', 'admin_rental')
+                    ->update(['status' => 'aktif']);
             }
 
             // Catat log audit

@@ -8,6 +8,7 @@ use Livewire\Attributes\On;
 use Livewire\Attributes\Computed;
 use App\Models\Product;
 use App\Models\Order;
+use App\Services\CartService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 
@@ -61,7 +62,18 @@ class ProductCatalog extends Component
     }
 
     public function updatedSearch() { $this->resetPage(); }
-    public function updatedSelectedCategory() { $this->resetPage(); }
+
+    public function updatedSelectedCategory()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
+
+    public function clearSearch()
+    {
+        $this->search = '';
+        $this->resetPage();
+    }
     public function updatedAvailableOnly() { $this->resetPage(); }
     public function updatedMinPrice() { $this->resetPage(); }
     public function updatedMaxPrice() { $this->resetPage(); }
@@ -164,7 +176,7 @@ class ProductCatalog extends Component
         $maxUnits = $this->modalProduct->getAvailableUnitsForPeriod($start, $end);
         $this->modalAvailableUnits = $maxUnits;
 
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         $hash = md5($this->modalProduct->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
         $existingQty = isset($cart[$hash]) ? (int) $cart[$hash]['quantity'] : 0;
 
@@ -201,7 +213,7 @@ class ProductCatalog extends Component
             ];
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->dispatch('cart-updated');
         $this->showModal = false;
 
@@ -232,7 +244,7 @@ class ProductCatalog extends Component
         $subtotal = $product->rental_price_per_day * $durationDays;
 
         $availableUnits = $product->getAvailableUnitsForPeriod($start, $end);
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         $hash = md5($product->id . $start->format('Y-m-d') . $end->format('Y-m-d'));
         $currentQty = isset($cart[$hash]) ? (int) $cart[$hash]['quantity'] : 0;
 
@@ -261,7 +273,7 @@ class ProductCatalog extends Component
             ];
         }
 
-        session()->put('cart', $cart);
+        CartService::putCart($cart);
         $this->dispatch('cart-updated');
 
         $periodStr = $start->translatedFormat('d M') . ' - ' . $end->translatedFormat('d M Y');
@@ -284,7 +296,7 @@ class ProductCatalog extends Component
 
         $productsQuery->select('products.*')
             ->withCount(['units as total_units_count' => function ($query) {
-                $query->whereNotIn('status', ['rusak', 'maintenance']);
+                $query->allocatable();
             }])
             ->selectRaw('(
                 SELECT COALESCE(SUM(oi.quantity), 0)
@@ -298,18 +310,22 @@ class ProductCatalog extends Component
             ) as booked_units_count', [$end, $start]);
 
         if ($this->availableOnly) {
-            $productsQuery->whereRaw('(
-                (SELECT COUNT(*) FROM equipment_units eu WHERE eu.product_id = products.id AND eu.status NOT IN (\'rusak\', \'maintenance\'))
+            $nonAllocatableStatuses = \App\Models\EquipmentUnit::NON_ALLOCATABLE_STATUSES;
+            $statusPlaceholders = implode(', ', array_fill(0, count($nonAllocatableStatuses), '?'));
+
+            $productsQuery->whereRaw("(
+                (SELECT COUNT(*) FROM equipment_units eu WHERE eu.product_id = products.id AND eu.status NOT IN ({$statusPlaceholders}) AND eu.condition = 'baik')
                 -
-                (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = products.id AND o.client_id = products.client_id AND o.status NOT IN (\'batal\', \'dibatalkan\', \'ditolak\', \'selesai\') AND o.rental_start_date <= ? AND o.rental_end_date >= ?)
-            ) > 0', [$end, $start]);
+                (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = products.id AND o.client_id = products.client_id AND o.status NOT IN ('batal', 'dibatalkan', 'ditolak', 'selesai') AND o.rental_start_date <= ? AND o.rental_end_date >= ?)
+            ) > 0", array_merge($nonAllocatableStatuses, [$end, $start]));
         }
 
         if ($this->search) {
-            $productsQuery->where(function($query) {
-                $query->where('name', 'ilike', '%' . $this->search . '%')
-                      ->orWhereHas('category', function($q) {
-                          $q->where('name', 'ilike', '%' . $this->search . '%');
+            $likeOperator = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $productsQuery->where(function($query) use ($likeOperator) {
+                $query->where('name', $likeOperator, '%' . $this->search . '%')
+                      ->orWhereHas('category', function($q) use ($likeOperator) {
+                          $q->where('name', $likeOperator, '%' . $this->search . '%');
                       });
             });
         }

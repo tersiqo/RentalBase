@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Customer;
 
+use App\Services\CartService;
 use Livewire\Component;
 
 class CartIcon extends Component
@@ -19,7 +20,7 @@ class CartIcon extends Component
 
     public function updateCount()
     {
-        $cart = session()->get('cart', []);
+        $cart = CartService::getCart();
         $this->count = collect($cart)->filter(function ($item) {
             if ($this->client && isset($item['client_id'])) {
                 return (int) $item['client_id'] === (int) $this->client->id;

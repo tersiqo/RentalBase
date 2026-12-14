@@ -84,9 +84,25 @@ class User extends Authenticatable
         return $this->hasMany(Notification::class)->latest();
     }
 
+    public const WALKIN_EMAIL_DOMAIN = 'walkin.rentalbase.local';
+
     public function getAvatarUrlAttribute(): ?string
     {
         return $this->avatar ? storage_url($this->avatar) : null;
+    }
+
+    public function isWalkinPlaceholderEmail(): bool
+    {
+        return is_string($this->email) && str_ends_with(strtolower($this->email), '@' . self::WALKIN_EMAIL_DOMAIN);
+    }
+
+    public function getDisplayEmailAttribute(): string
+    {
+        if (empty($this->email) || $this->isWalkinPlaceholderEmail()) {
+            return '- (Pelanggan Walk-in)';
+        }
+
+        return $this->email;
     }
 
     public function chatConversations()

@@ -279,6 +279,10 @@ class SendInAppNotification implements ShouldQueue
     protected function handleTenantRegistrationSubmitted(TenantRegistrationSubmitted $event): void
     {
         $registration = $event->registration;
+
+        if ($registration->status !== 'menunggu_verifikasi') {
+            return;
+        }
         $tenantName = $registration->business_name ?? $registration->nama_usaha ?? 'Tenant';
         $owners = User::where('role', 'owner')->get();
 

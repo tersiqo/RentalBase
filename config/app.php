@@ -56,6 +56,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Allowed Redirect Hosts
+    |--------------------------------------------------------------------------
+    |
+    | Daftar host tambahan (dipisah koma) yang boleh dipakai sebagai tujuan
+    | redirect setelah login. Host dari APP_URL otomatis diizinkan beserta
+    | subdomainnya. Dipakai oleh App\Services\SafeRedirectService untuk
+    | mencegah open redirect ke situs eksternal.
+    |
+    */
+
+    'allowed_redirect_hosts' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('ALLOWED_REDIRECT_HOSTS', ''))
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

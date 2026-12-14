@@ -35,12 +35,15 @@
                 </svg>
                 Semua Pesanan
             </a>
-            <a href="{{ route('admin.products.index') }}" class="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-sm shadow-orange-500/25 flex items-center gap-1.5 transition-all">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+            <button type="button"
+                    x-data
+                    @click="$dispatch('open-manual-order-modal')"
+                    class="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-sm shadow-orange-500/25 flex items-center gap-1.5 transition-all cursor-pointer">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
                 </svg>
-                Kelola Produk
-            </a>
+                Catat Reservasi Manual
+            </button>
         </div>
     </div>
 </div>
@@ -1120,5 +1123,7 @@
     }
 })();
 </script>
+
+@include('admin.orders.partials.manual-order-modal')
 
 @endsection

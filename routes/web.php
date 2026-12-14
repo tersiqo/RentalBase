@@ -124,6 +124,11 @@ Route::middleware(['auth'])->group(function () {
         ->name('customer.checkout');
     Route::post('/client/{subdomain}/checkout', [CustomerCheckoutController::class, 'store'])
         ->name('customer.checkout.store');
+    Route::post('/client/{subdomain}/checkout/temp-identity', [CustomerCheckoutController::class, 'uploadTempIdentity'])
+        ->name('customer.checkout.temp-identity.upload');
+    Route::delete('/client/{subdomain}/checkout/temp-identity/{type}', [CustomerCheckoutController::class, 'removeTempIdentity'])
+        ->whereIn('type', ['ktp', 'selfie'])
+        ->name('customer.checkout.temp-identity.remove');
     Route::get('/client/{subdomain}/checkout/{product}', [CustomerCheckoutController::class, 'direct'])
         ->name('customer.checkout.direct');
     Route::get('/client/{subdomain}/notifications', [\App\Http\Controllers\Customer\NotificationController::class, 'index'])
@@ -140,6 +145,9 @@ Route::prefix('admin')->middleware(['admin'])->name('admin.')->group(function ()
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
     Route::post('/logout', [AdminDashboardController::class, 'logout'])->name('logout');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
+    Route::get('/orders/manual/customers', [OrderController::class, 'searchCustomers'])->name('orders.manual.customers');
+    Route::get('/orders/manual/availability', [OrderController::class, 'checkAvailability'])->name('orders.manual.availability');
+    Route::post('/orders/manual', [OrderController::class, 'storeManual'])->name('orders.manual.store');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::post('/orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
     Route::post('/orders/{order}/reject', [OrderController::class, 'reject'])->name('orders.reject');
@@ -151,6 +159,7 @@ Route::prefix('admin')->middleware(['admin'])->name('admin.')->group(function ()
     Route::post('/shipments/{order}/delivered', [ShipmentController::class, 'markDelivered'])->name('shipments.delivered');
     Route::get('/returns', [ReturnController::class, 'index'])->name('returns.index');
     Route::post('/returns/{order}/process', [ReturnController::class, 'process'])->name('returns.process');
+    Route::post('/returns/{order}/verify-late-fee', [ReturnController::class, 'verifyLateFee'])->name('returns.verify-late-fee');
     
     Route::get('/condition-checks', [ConditionCheckController::class, 'index'])->name('condition-checks.index');
     Route::post('/condition-checks', [ConditionCheckController::class, 'store'])->name('condition-checks.store');

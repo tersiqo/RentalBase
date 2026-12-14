@@ -135,11 +135,10 @@ class SystemLoopholesRefinementTest extends TestCase
         $this->assertEquals('menunggu_verifikasi', $return->late_fee_status);
         $this->assertNotNull($return->late_fee_proof);
 
-        // Admin memverifikasi bukti bayar denda dan menyelesaikan retur
+        // Admin memverifikasi bukti bayar denda lewat keputusan eksplisit "terima"
         $adminResponse = $this->actingAs($this->admin)
-            ->post("/admin/returns/{$order->id}/process", [
-                'late_fee_amount' => 50000,
-                'action_type' => 'normal',
+            ->post("/admin/returns/{$order->id}/verify-late-fee", [
+                'decision' => 'terima',
             ]);
 
         $adminResponse->assertRedirect();
@@ -152,6 +151,8 @@ class SystemLoopholesRefinementTest extends TestCase
         $this->assertEquals('selesai', $order->status);
         $this->assertEquals('selesai', $return->return_status);
         $this->assertEquals('lunas', $return->late_fee_status);
+        $this->assertEquals($this->admin->id, $return->late_fee_verified_by);
+        $this->assertNotNull($return->late_fee_verified_at);
         $this->assertEquals('diverifikasi', $ktp->status);
     }
 

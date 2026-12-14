@@ -221,7 +221,7 @@
                                         {{ $order->user->name ?? 'Penyewa' }}
                                     </div>
                                     <div class="text-[11px] text-slate-400 whitespace-nowrap">
-                                        {{ $order->user->email ?? '-' }}
+                                        {{ $order->user->display_email ?? '-' }}
                                     </div>
                                 @else
                                     <span class="text-slate-400 italic">Pesanan terhapus</span>
@@ -373,7 +373,7 @@
                     'serial_number' => (string) ($unit?->serial_number ?? ''),
                     'product_name' => (string) ($product?->name ?? ''),
                     'customer_name' => (string) ($order?->user?->name ?? ''),
-                    'customer_email' => (string) ($order?->user?->email ?? ''),
+                    'customer_email' => (string) ($order?->user?->display_email ?? ''),
                     'description' => (string) ($report?->description ?? ''),
                 ];
             })->values()) !!},

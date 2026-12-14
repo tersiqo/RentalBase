@@ -128,7 +128,7 @@ class Product extends Model
             }
 
             $totalUnits = $this->units()
-                ->whereNotIn('status', ['rusak', 'maintenance'])
+                ->allocatable()
                 ->count();
 
             $bookedUnits = OrderItem::where('product_id', $this->id)
@@ -142,7 +142,7 @@ class Product extends Model
 
             return max(0, (int) $totalUnits - (int) $bookedUnits);
         } catch (\Exception $e) {
-            return $this->units()->whereNotIn('status', ['rusak', 'maintenance'])->count();
+            return $this->units()->allocatable()->count();
         }
     }
 }

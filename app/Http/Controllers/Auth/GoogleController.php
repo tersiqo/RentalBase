@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\ClientRegistration;
 use App\Models\User;
+use App\Services\SafeRedirectService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -47,7 +48,10 @@ class GoogleController extends Controller
             $request->session()->put('google_auth_role', $role);
 
             if ($request->filled('redirect')) {
-                $request->session()->put('google_auth_redirect', $request->query('redirect'));
+                $request->session()->put(
+                    'google_auth_redirect',
+                    SafeRedirectService::url($request->query('redirect'), '')
+                );
             }
         }
 
@@ -111,12 +115,14 @@ class GoogleController extends Controller
                 $request->session()->regenerate();
             }
 
-            if ($redirectUrl && (str_contains($redirectUrl, '/client/') || str_contains($redirectUrl, '127.0.0.1') || str_contains($redirectUrl, 'localhost') || str_starts_with($redirectUrl, '/'))) {
-                return redirect($redirectUrl)->with('success', 'Berhasil masuk dengan Akun Google!');
-            }
-
             $activeSubdomain = $request->hasSession() ? $request->session()->get('active_client_subdomain') : null;
             $defaultTarget = $activeSubdomain ? ('/client/'.$activeSubdomain) : '/#mitra-rental';
+
+            // Hanya boleh kembali ke halaman internal platform.
+            $safeRedirect = SafeRedirectService::url($redirectUrl, '');
+            if ($safeRedirect !== '') {
+                return redirect($safeRedirect)->with('success', 'Berhasil masuk dengan Akun Google!');
+            }
 
             return redirect()->intended($defaultTarget)->with('success', 'Berhasil masuk dengan Akun Google!');
         }
