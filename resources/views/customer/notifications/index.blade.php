@@ -63,7 +63,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
                 <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                     :class="isSubscribed ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-600'">
+                     :class="isSubscribed ? 'bg-emerald-100 text-emerald-700' : 'bg-primary-100 text-primary-600'">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
                     </svg>

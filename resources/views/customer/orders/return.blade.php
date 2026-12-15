@@ -243,21 +243,30 @@
 
                     {{-- Konten Kondisional 1: Jika Pilih KURIR --}}
                     <div x-show="returnMethod === 'kurir'" x-transition class="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-4">
-                        <div>
+                        <div x-data="{ customCourier: '' }">
                             <label for="courier_name" class="block text-xs font-bold text-gray-700 mb-1.5">
                                 Pilih Layanan Ekspedisi / Kurir <span class="text-red-500">*</span>
                             </label>
                             <select id="courier_name"
-                                    name="courier_name"
                                     x-model="selectedCourier"
                                     :required="returnMethod === 'kurir'"
                                     :disabled="returnMethod !== 'kurir'"
                                     class="w-full text-sm p-2.5 rounded-xl border border-gray-300 bg-white focus:ring-primary-500 focus:border-primary-500 font-medium">
                                 <option value="">-- Pilih Kurir Pengembalian --</option>
-                                @foreach($couriers as $courier)
+                                @foreach(array_unique(array_merge($couriers ?? [], ['GoSend', 'GrabExpress', 'Lalamove', 'Maxim Delivery', 'SPX Instant', 'Kurir Toko', 'JNE', 'J&T Express', 'SiCepat', 'AnterAja', 'Ninja Xpress'])) as $courier)
                                     <option value="{{ $courier }}">{{ $courier }}</option>
                                 @endforeach
+                                <option value="__other__">Lainnya (Input Manual)</option>
                             </select>
+                            <input type="hidden" name="courier_name" :value="selectedCourier === '__other__' ? customCourier : selectedCourier" :disabled="returnMethod !== 'kurir'">
+                            <div x-show="selectedCourier === '__other__'" x-cloak class="mt-2">
+                                <input type="text"
+                                       x-model="customCourier"
+                                       :required="returnMethod === 'kurir' && selectedCourier === '__other__'"
+                                       :disabled="returnMethod !== 'kurir'"
+                                       class="w-full text-sm p-2.5 rounded-xl border border-gray-300 bg-white focus:ring-primary-500 focus:border-primary-500 font-medium"
+                                       placeholder="Ketik nama kurir / ekspedisi...">
+                            </div>
                             @error('courier_name')
                                 <p class="text-xs text-red-600 mt-1 font-medium">{{ $message }}</p>
                             @enderror
