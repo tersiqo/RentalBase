@@ -55,110 +55,75 @@
                     $featAvailable = (int) ($feat->available_units_count ?? 0);
                     $featImageUrl = $feat->main_image ? storage_url($feat->main_image) : null;
                 @endphp
-                <div class="relative h-[400px] hidden lg:block animate-fade-in-up" style="animation-delay: 180ms;">
-                    <div class="animate-float h-full w-full relative">
-                        <!-- Main Card -->
-                        <div class="absolute inset-0 right-[20px] bottom-[30px] rounded-[28px] overflow-hidden tenant-hero-card group transition-all duration-500 hover:shadow-2xl flex flex-col justify-between p-6 border border-white/20">
-                            <!-- Background Decorative Circles -->
-                            <div class="absolute w-[320px] h-[320px] rounded-full bg-white/15 -top-[80px] -right-[80px] transition-transform duration-700 ease-out group-hover:scale-110 pointer-events-none"></div>
-                            <div class="absolute w-[200px] h-[200px] rounded-full bg-white/10 -bottom-[60px] -left-[40px] transition-transform duration-700 ease-out group-hover:scale-110 pointer-events-none"></div>
-
-                            <!-- Top Bar: Category & Status Badge -->
-                            <div class="relative z-10 flex items-center justify-between gap-2">
-                                <div class="inline-flex items-center gap-1.5 bg-black/25 backdrop-blur-md border border-white/20 text-white rounded-full px-3 py-1 text-[12px] font-bold shadow-xs">
-                                    <svg class="w-3.5 h-3.5 text-amber-300 fill-amber-300" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
-                                    <span>Produk Unggulan</span>
-                                    @if($feat->category)
-                                        <span class="text-white/60">·</span>
-                                        <span class="text-white/90 truncate max-w-[120px]">{{ $feat->category->name }}</span>
-                                    @endif
+                <div class="hidden lg:flex items-center justify-center animate-fade-in-up" style="animation-delay: 180ms;">
+                    <div class="w-full max-w-[360px] bg-white rounded-3xl border border-gray-200/80 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.10)] overflow-hidden">
+                        <!-- Clean Image Area -->
+                        <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
+                           wire:navigate
+                           class="bg-gray-50/80 p-5 flex items-center justify-center h-52 border-b border-gray-100 group/img overflow-hidden">
+                            @if($featImageUrl)
+                                <img src="{{ $featImageUrl }}"
+                                     alt="{{ $feat->name }}"
+                                     class="w-full h-full object-contain transition-transform duration-300 group-hover/img:scale-105"
+                                     loading="lazy"
+                                     onerror="this.onerror=null; this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
+                                <div class="hidden text-gray-400 text-center p-4">
+                                    <svg class="w-12 h-12 mx-auto mb-1.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                    <span class="text-xs font-medium">{{ $feat->name }}</span>
                                 </div>
-                            </div>
+                            @else
+                                <div class="text-gray-400 text-center p-4 flex flex-col items-center justify-center">
+                                    <svg class="w-10 h-10 mb-1.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                                    </svg>
+                                    <span class="text-xs font-medium line-clamp-1">{{ $feat->name }}</span>
+                                </div>
+                            @endif
+                        </a>
 
-                            <!-- Center: Image or Visual Fallback -->
-                            <div class="relative z-10 flex-1 flex items-center justify-center my-3 overflow-hidden">
+                        <!-- Quiet, Airy Body -->
+                        <div class="p-5 space-y-3.5">
+                            <div>
+                                <p class="text-[11px] font-medium text-gray-400">
+                                    Produk Unggulan &middot;
+                                    @if($featAvailable > 0)
+                                        <span class="text-emerald-600 font-semibold">{{ $featAvailable }} Tersedia</span>
+                                    @else
+                                        <span class="text-amber-600 font-semibold">Booking Penuh</span>
+                                    @endif
+                                </p>
                                 <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
                                    wire:navigate
-                                   class="relative w-full h-[175px] rounded-2xl overflow-hidden flex items-center justify-center group/img">
-                                    @if($featImageUrl)
-                                        <img src="{{ $featImageUrl }}"
-                                             alt="{{ $feat->name }}"
-                                             class="w-full h-full object-contain filter drop-shadow-[0_12px_16px_rgba(0,0,0,0.2)] transition-transform duration-500 ease-out group-hover/img:scale-108"
-                                             loading="lazy"
-                                             onerror="this.onerror=null; this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
-                                        <div class="hidden text-white/90 text-center p-4">
-                                            <svg class="w-16 h-16 mx-auto mb-2 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                            <span class="text-xs font-bold">{{ $feat->name }}</span>
-                                        </div>
-                                    @else
-                                        <div class="text-white text-center p-4 flex flex-col items-center justify-center">
-                                            <div class="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center mb-2 shadow-inner">
-                                                <svg class="w-8 h-8 text-white drop-shadow" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                                                </svg>
-                                            </div>
-                                            <span class="text-xs font-bold text-white/90 line-clamp-1">{{ $feat->name }}</span>
-                                        </div>
-                                    @endif
+                                   class="text-base font-bold text-gray-900 mt-1 truncate block hover:text-primary-600 transition-colors"
+                                   title="{{ $feat->name }}">
+                                    {{ $feat->name }}
                                 </a>
+                                <p class="text-sm font-semibold text-gray-700 mt-0.5">
+                                    Rp {{ number_format($feat->rental_price_per_day, 0, ',', '.') }}
+                                    <span class="text-xs font-normal text-gray-400">/ hari</span>
+                                </p>
                             </div>
 
-                            <!-- Bottom Glass Card: Name, Price & CTA Buttons -->
-                            <div class="relative z-10 bg-white/95 backdrop-blur-md rounded-2xl p-3.5 border border-white/60 shadow-[0_12px_24px_-6px_rgba(0,0,0,0.18)]">
-                                <div class="flex items-start justify-between gap-3 mb-2.5">
-                                    <div class="min-w-0">
-                                        <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
-                                           wire:navigate
-                                           class="text-[14px] font-extrabold text-gray-900 truncate block hover:text-primary-600 transition-colors"
-                                           title="{{ $feat->name }}">
-                                            {{ $feat->name }}
-                                        </a>
-                                        <div class="text-[13px] font-bold text-primary-600 mt-0.5">
-                                            Rp {{ number_format($feat->rental_price_per_day, 0, ',', '.') }}
-                                            <span class="text-[11px] font-medium text-gray-500">/ hari</span>
-                                        </div>
-                                    </div>
-                                    @if($featAvailable > 0)
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 shrink-0">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                            {{ $featAvailable }} Tersedia
-                                        </span>
+                            <div class="flex items-center gap-2 pt-1">
+                                @if($featAvailable > 0)
+                                    @auth
+                                        <button type="button"
+                                                wire:click="openAddToCartModal({{ $feat->id }})"
+                                                class="flex-1 py-2.5 px-4 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold transition-colors cursor-pointer">
+                                            Sewa Sekarang
+                                        </button>
                                     @else
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 shrink-0">
-                                            Booking Penuh
-                                        </span>
-                                    @endif
-                                </div>
-
-                                <div class="flex items-center gap-2 pt-1 border-t border-gray-100">
-                                    <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
-                                       wire:navigate
-                                       class="flex-1 inline-flex justify-center items-center py-2 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-[12px] font-bold transition-colors">
-                                        Lihat Detail
-                                    </a>
-                                    @if($featAvailable > 0)
-                                        @auth
-                                            <button type="button"
-                                                    wire:click="openAddToCartModal({{ $feat->id }})"
-                                                    class="inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-[12px] font-extrabold shadow-sm active:scale-95 transition-all cursor-pointer">
-                                                <span>+ Sewa</span>
-                                            </button>
-                                        @else
-                                            <a href="{{ route('login') }}"
-                                               class="inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-[12px] font-extrabold shadow-sm active:scale-95 transition-all">
-                                                <span>+ Sewa</span>
-                                            </a>
-                                        @endauth
-                                    @endif
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Top-Right Floating Pill -->
-                        <div class="absolute -right-1 top-4 animate-float-slow z-20">
-                            <div class="bg-white/95 backdrop-blur-md border border-gray-100 rounded-full px-3.5 py-1.5 text-[12px] font-bold text-gray-800 shadow-[0_14px_28px_-10px_rgba(0,0,0,0.25)] flex items-center gap-2 hover:scale-105 transition-transform">
-                                <span class="w-2 h-2 rounded-full bg-primary-500" style="box-shadow: 0 0 0 4px color-mix(in srgb, var(--tenant-theme) 22%, white);"></span>
-                                {{ $featAvailable > 0 ? 'Unit siap antar' : 'Koleksi Unggulan' }}
+                                        <a href="{{ route('login') }}"
+                                           class="flex-1 text-center py-2.5 px-4 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold transition-colors">
+                                            Sewa Sekarang
+                                        </a>
+                                    @endauth
+                                @endif
+                                <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
+                                   wire:navigate
+                                   class="px-3.5 py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:text-gray-900 hover:bg-gray-50 text-xs font-semibold transition-colors {{ $featAvailable <= 0 ? 'flex-1 text-center' : '' }}">
+                                    Detail
+                                </a>
                             </div>
                         </div>
                     </div>
