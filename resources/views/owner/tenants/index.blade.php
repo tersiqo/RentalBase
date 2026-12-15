@@ -961,7 +961,7 @@
 
                             <div>
                                 <label class="font-bold text-slate-700 block mb-1.5">No. WhatsApp / Telepon <span class="text-rose-500">*</span></label>
-                                <input type="text" name="admin_phone" x-model="editTenant.admin_phone" required
+                                <input type="tel" inputmode="tel" oninput="this.value = this.value.replace(/(?!^\+)[^0-9]/g, '')" name="admin_phone" x-model="editTenant.admin_phone" required
                                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500">
                             </div>
 

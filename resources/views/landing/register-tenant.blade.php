@@ -192,7 +192,7 @@
                                         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                             <span class="text-gray-500 sm:text-sm font-medium">+62</span>
                                         </div>
-                                        <input type="tel" x-model="form.whatsapp" name="whatsapp" class="form-control pl-12" placeholder="81234567890" required>
+                                        <input type="tel" inputmode="tel" oninput="this.value = this.value.replace(/(?!^\+)[^0-9]/g, '')" x-model="form.whatsapp" name="whatsapp" class="form-control pl-12" placeholder="81234567890" required>
                                     </div>
                                 </div>
                             </div>

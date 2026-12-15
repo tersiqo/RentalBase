@@ -94,7 +94,7 @@ class ProfileController extends Controller
 
         $validated = $request->validate([
             'name'    => ['required', 'string', 'max:255'],
-            'phone'   => ['nullable', 'string', 'max:20'],
+            'phone'   => ['nullable', 'string', 'regex:/^\+?[0-9]{8,20}$/', 'max:21'],
             'address' => ['nullable', 'string', 'max:1000'],
             'avatar'  => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:2048'],
         ], [
