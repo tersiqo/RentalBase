@@ -56,29 +56,32 @@
                     $featImageUrl = $feat->main_image ? storage_url($feat->main_image) : null;
                 @endphp
                 <div class="hidden lg:flex items-center justify-center animate-fade-in-up" style="animation-delay: 180ms;">
-                    <div class="w-full max-w-[360px] bg-white rounded-3xl border border-gray-200/80 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.10)] overflow-hidden">
-                        <!-- Clean Image Area -->
+                    <div class="w-full max-w-[360px] bg-white rounded-3xl border border-gray-200/90 shadow-[0_22px_48px_-14px_rgba(15,23,42,0.16)] overflow-hidden">
+                        <!-- Soft Tinted Top Stage -->
                         <a href="{{ route('customer.product.show', ['subdomain' => $client->subdomain, 'product' => $feat->id]) }}"
                            wire:navigate
-                           class="bg-gray-50/80 p-5 flex items-center justify-center h-52 border-b border-gray-100 group/img overflow-hidden">
-                            @if($featImageUrl)
-                                <img src="{{ $featImageUrl }}"
-                                     alt="{{ $feat->name }}"
-                                     class="w-full h-full object-contain transition-transform duration-300 group-hover/img:scale-105"
-                                     loading="lazy"
-                                     onerror="this.onerror=null; this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
-                                <div class="hidden text-gray-400 text-center p-4">
-                                    <svg class="w-12 h-12 mx-auto mb-1.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                    <span class="text-xs font-medium">{{ $feat->name }}</span>
-                                </div>
-                            @else
-                                <div class="text-gray-400 text-center p-4 flex flex-col items-center justify-center">
-                                    <svg class="w-10 h-10 mb-1.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                                    </svg>
-                                    <span class="text-xs font-medium line-clamp-1">{{ $feat->name }}</span>
-                                </div>
-                            @endif
+                           class="p-5 flex items-center justify-center h-48 border-b border-gray-200/60 group/img overflow-hidden"
+                           style="background: linear-gradient(160deg, color-mix(in srgb, var(--tenant-theme) 22%, white), color-mix(in srgb, var(--tenant-theme) 8%, white));">
+                            <div class="bg-white rounded-2xl p-3 shadow-[0_10px_25px_-8px_rgba(15,23,42,0.14)] border border-white flex items-center justify-center w-48 h-36 overflow-hidden">
+                                @if($featImageUrl)
+                                    <img src="{{ $featImageUrl }}"
+                                         alt="{{ $feat->name }}"
+                                         class="w-full h-full object-contain transition-transform duration-300 group-hover/img:scale-105"
+                                         loading="lazy"
+                                         onerror="this.onerror=null; this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
+                                    <div class="hidden text-gray-400 text-center p-2">
+                                        <svg class="w-10 h-10 mx-auto mb-1 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                        <span class="text-xs font-medium">{{ $feat->name }}</span>
+                                    </div>
+                                @else
+                                    <div class="text-gray-400 text-center p-2 flex flex-col items-center justify-center">
+                                        <svg class="w-9 h-9 mb-1 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                                        </svg>
+                                        <span class="text-xs font-medium line-clamp-1">{{ $feat->name }}</span>
+                                    </div>
+                                @endif
+                            </div>
                         </a>
 
                         <!-- Quiet, Airy Body -->
