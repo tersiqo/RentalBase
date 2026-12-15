@@ -984,7 +984,8 @@
                                     </p>
                                     <p x-show="!isOutsideOperatingHours && isRentalTimeInvalid" x-cloak class="text-[11px] text-red-600 font-semibold flex items-center gap-1">
                                         <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                        <span>Jam ini sudah lewat untuk hari ini. Minimal pukul <strong x-text="currentNowTime"></strong> WIB.</span>
+                                        <span x-show="isNowOutsideOperatingHours">Toko sudah tutup untuk hari ini (08:00 - 21:00 WIB). Silakan ubah tanggal mulai sewa ke besok.</span>
+                                        <span x-show="!isNowOutsideOperatingHours">Jam ini sudah lewat untuk hari ini. Minimal pukul <strong x-text="currentNowTime"></strong> WIB.</span>
                                     </p>
                                     <p class="text-[11px] text-gray-500 font-medium">Jam operasional toko: <strong>08:00 - 21:00 WIB</strong></p>
                                 </div>
@@ -1340,43 +1341,43 @@
                     </template>
 
                     <!-- Jaminan Privasi KTP & Kepatuhan UU PDP No. 27/2022 -->
-                    <div class="bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+                    <div class="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
                         <div class="flex items-start gap-3">
-                            <span class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+                            <span class="w-10 h-10 rounded-xl bg-primary-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                             </span>
                             <div class="space-y-1">
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <h4 class="text-xs sm:text-sm font-extrabold text-emerald-950">Jaminan Privasi &amp; Kepatuhan UU PDP No. 27/2022</h4>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200 text-emerald-900">Perlindungan Data Aman</span>
+                                    <h4 class="text-xs sm:text-sm font-extrabold text-gray-900">Jaminan Privasi &amp; Kepatuhan UU PDP No. 27/2022</h4>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-200">Perlindungan Data Aman</span>
                                 </div>
-                                <p class="text-xs text-emerald-900 leading-relaxed font-medium">
+                                <p class="text-xs text-gray-600 leading-relaxed font-medium">
                                     Kami menjamin foto e-KTP Anda <b>hanya digunakan untuk verifikasi transaksi sewa</b> di <b>{{ $shopLabel }}</b>. Sistem kami <b>secara otomatis menempelkan watermark pengaman dinamis</b> sebelum foto disimpan ke penyimpanan privat terenkripsi.
                                 </p>
                             </div>
                         </div>
 
                         <!-- Banner Preview Watermark -->
-                        <div class="bg-white/85 border border-emerald-200/80 rounded-xl p-3 flex items-center gap-3">
-                            <div class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 flex items-center gap-3">
+                            <div class="w-7 h-7 rounded-lg bg-primary-50 text-primary-700 border border-primary-100 flex items-center justify-center shrink-0">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                             </div>
                             <div class="text-[11px] leading-snug">
                                 <span class="text-gray-500 block">Watermark Pengaman Otomatis pada File KTP Anda:</span>
-                                <code class="font-mono font-bold text-emerald-900 text-[11px] sm:text-xs">"HANYA UNTUK VERIFIKASI SEWA DI {{ strtoupper($shopLabel) }}"</code>
+                                <code class="font-mono font-bold text-gray-900 text-[11px] sm:text-xs">"HANYA UNTUK VERIFIKASI SEWA DI {{ strtoupper($shopLabel) }}"</code>
                             </div>
                         </div>
 
                         <!-- Checkbox Wajib Kepatuhan UU PDP -->
-                        <div class="pt-2 border-t border-emerald-200/70">
+                        <div class="pt-2 border-t border-gray-100">
                             <label class="flex items-start gap-2.5 sm:gap-3 cursor-pointer select-none">
                                 <input type="checkbox" 
                                        name="pdp_agreement" 
                                        value="1" 
                                        x-model="pdpAgreed" 
-                                       class="w-4 h-4 mt-0.5 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer" 
+                                       class="w-4 h-4 mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer" 
                                        required>
-                                <span class="text-xs text-emerald-950 font-semibold leading-relaxed">
+                                <span class="text-xs text-gray-800 font-semibold leading-relaxed">
                                     Saya menyetujui pemrosesan data identitas pribadi sesuai <b>UU Perlindungan Data Pribadi (UU PDP No. 27/2022)</b> untuk keperluan verifikasi penyewaan alat di <b>{{ $shopLabel }}</b>. <span class="text-red-600">*</span>
                                 </span>
                             </label>
@@ -1391,20 +1392,20 @@
 
                     @if($hasExistingIdentity)
                     <!-- Kartu Identitas Terverifikasi (Ringkas & Langsung Siap) -->
-                    <div x-show="useExistingIdentity" class="bg-gradient-to-r from-emerald-50/90 to-teal-50/90 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+                    <div x-show="useExistingIdentity" class="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-xs">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-start gap-3">
-                                <span class="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+                                <span class="w-10 h-10 rounded-xl bg-primary-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
                                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                 </span>
                                 <div>
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <h4 class="text-sm sm:text-base font-extrabold text-gray-900">{{ $lastIdentity->full_name }}</h4>
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                             <svg class="w-3 h-3 text-emerald-600" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
                                             KTP Terverifikasi
                                         </span>
-                                        <span class="font-bold bg-white text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 text-[10px] sm:text-xs shadow-2xs">
+                                        <span class="font-bold bg-primary-50 text-primary-700 px-2 py-0.5 rounded-md border border-primary-200 text-[10px] sm:text-xs shadow-2xs">
                                             Auto-Filled
                                         </span>
                                     </div>
@@ -1689,7 +1690,34 @@
                         <button type="button" @click="goToStep(3)" class="inline-flex items-center gap-2 rounded-xl font-bold px-4 sm:px-5 py-2 sm:py-2.5 bg-gray-100 text-gray-700 hover:bg-gray-200 transition text-xs sm:text-sm">
                             &larr; Kembali
                         </button>
-                        <button type="submit" :disabled="!agree || hasOutOfStock" class="inline-flex items-center justify-center gap-2 rounded-xl font-extrabold px-5 sm:px-7 py-2.5 sm:py-3 bg-primary-500 text-white shadow-lg shadow-primary-500/30 hover:bg-primary-600 active:scale-95 transition text-xs sm:text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                        @php
+                            $checkoutPaymentMethods = ($client?->clientPaymentMethods()->where('is_active', true)->exists())
+                                ? $client->clientPaymentMethods()->where('is_active', true)->get()
+                                : (($client?->paymentMethods()->where('is_active', true)->exists()) ? $client->paymentMethods()->where('is_active', true)->get() : collect());
+
+                            $hasBankMethod = $checkoutPaymentMethods->contains(function ($m) {
+                                $bankName = strtoupper($m->bank_name ?? '');
+                                $type = strtolower($m->type ?? '');
+                                $accNum = (string) ($m->account_number ?? '');
+                                return !empty($accNum) && $type !== 'qris' && $bankName !== 'QRIS' && !str_starts_with($accNum, 'QRIS-');
+                            });
+
+                            $hasQrisMethod = $checkoutPaymentMethods->contains(function ($m) {
+                                $bankName = strtoupper($m->bank_name ?? '');
+                                $type = strtolower($m->type ?? '');
+                                $accNum = (string) ($m->account_number ?? '');
+                                return $type === 'qris' || $bankName === 'QRIS' || str_starts_with($accNum, 'QRIS-') || !empty($m->qris_image);
+                            });
+
+                            $hasActivePaymentMethod = $hasBankMethod || $hasQrisMethod;
+                            $paymentMethodLabel = match (true) {
+                                $hasBankMethod && $hasQrisMethod => 'Transfer Bank / QRIS',
+                                $hasBankMethod => 'Transfer Bank',
+                                $hasQrisMethod => 'QRIS',
+                                default => null,
+                            };
+                        @endphp
+                        <button type="submit" :disabled="!agree || hasOutOfStock || {{ $hasActivePaymentMethod ? 'false' : 'true' }}" class="inline-flex items-center justify-center gap-2 rounded-xl font-extrabold px-5 sm:px-7 py-2.5 sm:py-3 bg-primary-500 text-white shadow-lg shadow-primary-500/30 hover:bg-primary-600 active:scale-95 transition text-xs sm:text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                             Buat Pesanan &amp; Lanjut Pembayaran &rarr;
                         </button>
                     </div>
@@ -1731,9 +1759,15 @@
                         </div>
                     </div>
 
-                    <div class="bg-primary-50 rounded-xl p-3 text-[11px] text-primary-900 leading-relaxed border border-primary-100">
-                        * Pembayaran via Transfer Bank / QRIS langsung dibuka setelah pesanan dibuat. Verifikasi KTP dan pembayaran diproses sekaligus oleh admin toko.
-                    </div>
+                    @if($hasActivePaymentMethod)
+                        <div class="bg-primary-50 rounded-xl p-3 text-[11px] text-primary-900 leading-relaxed border border-primary-100">
+                            * Pembayaran via {{ $paymentMethodLabel }} langsung dibuka setelah pesanan dibuat. Verifikasi KTP dan pembayaran diproses sekaligus oleh admin toko.
+                        </div>
+                    @else
+                        <div class="bg-amber-50 rounded-xl p-3 text-[11px] text-amber-900 leading-relaxed border border-amber-200 font-medium">
+                            Pemesanan online untuk toko ini sedang tidak tersedia sementara. Silakan hubungi admin toko melalui WhatsApp untuk informasi lebih lanjut.
+                        </div>
+                    @endif
                 </div>
 
                 <!-- Kartu Info Outlet / Profil Toko (Kejelasan Alamat Fisik Toko Riil) -->
