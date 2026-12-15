@@ -37,6 +37,11 @@ class AppServiceProvider extends ServiceProvider
             return $user->isPrimaryAdmin();
         });
 
+        // Register lightweight Resend HTTP API transport (no extra composer package required)
+        \Illuminate\Support\Facades\Mail::extend('resend', function () {
+            return new \App\Mail\ResendHttpTransport((string) config('services.resend.key'));
+        });
+
         // 15 In-App Notification Triggers Wiring
         \Illuminate\Support\Facades\Event::listen([
             \App\Events\OrderConfirmed::class,

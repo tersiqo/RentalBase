@@ -591,7 +591,7 @@ class TenantRegistrationController extends Controller
             'logo.mimes' => 'Format file logo harus berupa jpeg, png, jpg, atau gif.',
         ]);
 
-        $logoPath = $user ? $user->avatar : null;
+        $logoPath = $user?->avatar ?: $user?->client?->logo;
         if ($request->hasFile('logo')) {
             $disk = \App\Services\StorageHelper::disk();
             $logoPath = $request->file('logo')->store('clients/logos', $disk);
@@ -643,6 +643,18 @@ class TenantRegistrationController extends Controller
                 'avatar' => $logoPath,
                 'status' => 'pending_setup',
             ]);
+
+            TenantProfile::updateOrCreate(
+                ['client_id' => $client->id],
+                [
+                    'name' => $request->business_name,
+                    'description' => $request->description,
+                    'address' => $request->address,
+                    'whatsapp' => $request->phone,
+                    'subdomain' => $request->subdomain,
+                    'logo_path' => $logoPath,
+                ]
+            );
 
             $initialPaymentStatus = $this->getPrice($request->plan_name) <= 0 ? 'gratis' : 'menunggu';
 
