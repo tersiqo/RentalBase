@@ -735,7 +735,7 @@ class OrderController extends Controller
             'customer_mode'            => ['required', Rule::in(['new', 'existing'])],
             'existing_user_id'         => ['required_if:customer_mode,existing', 'nullable', 'integer', 'exists:users,id'],
             'customer_name'            => ['required_if:customer_mode,new', 'nullable', 'string', 'max:255'],
-            'customer_phone'           => ['required_if:customer_mode,new', 'nullable', 'string', 'max:30'],
+            'customer_phone'           => ['required_if:customer_mode,new', 'nullable', 'string', 'regex:/^\+?[0-9]{8,20}$/', 'max:21'],
             'customer_email'           => ['nullable', 'email', 'max:255'],
             'start_date'               => ['required', 'date', 'after_or_equal:today'],
             'end_date'                 => ['required', 'date', 'after:start_date'],

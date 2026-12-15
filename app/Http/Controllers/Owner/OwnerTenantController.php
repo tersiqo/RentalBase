@@ -124,7 +124,7 @@ class OwnerTenantController extends Controller
                 'max:255',
                 Rule::unique('users', 'email')->ignore($admin?->id),
             ],
-            'admin_phone' => 'required|string|max:25',
+            'admin_phone' => 'required|string|regex:/^\+?[0-9]{8,20}$/|max:21',
             'admin_address' => 'nullable|string',
         ], [
             'business_name.required' => 'Nama usaha wajib diisi.',
