@@ -247,6 +247,8 @@
                         <input type="tel"
                                id="phone"
                                name="phone"
+                               inputmode="tel"
+                               oninput="this.value = this.value.replace(/(?!^\+)[^0-9]/g, '')"
                                value="{{ old('phone', $user->phone) }}"
                                placeholder="81234567890"
                                class="w-full pl-11 sm:pl-12 pr-3.5 sm:pr-4 py-2.5 sm:py-3 rounded-xl border border-gray-200 text-xs sm:text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition @error('phone') border-red-300 ring-1 ring-red-200 @enderror">

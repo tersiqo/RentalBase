@@ -470,6 +470,7 @@
                                    name="phone" 
                                    type="tel" 
                                    inputmode="tel"
+                                   oninput="this.value = this.value.replace(/(?!^\+)[^0-9]/g, '')"
                                    autocomplete="tel"
                                    x-model="registerPhone"
                                    value="{{ old('phone') }}"

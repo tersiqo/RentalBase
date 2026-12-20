@@ -332,8 +332,10 @@ window.manualOrderModal = function(config) {
                                     <label class="block text-xs font-bold text-gray-700 mb-1">
                                         Nomor HP / WhatsApp <span class="text-rose-500">*</span>
                                     </label>
-                                    <input type="text"
+                                    <input type="tel"
                                            name="customer_phone"
+                                           inputmode="tel"
+                                           oninput="this.value = this.value.replace(/(?!^\+)[^0-9]/g, '')"
                                            value="{{ old('customer_phone') }}"
                                            :required="customerMode === 'new'"
                                            :disabled="customerMode !== 'new'"

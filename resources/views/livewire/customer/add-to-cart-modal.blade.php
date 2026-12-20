@@ -1,7 +1,7 @@
 <div x-data="{
         isOpen: false,
-        startDate: '',
-        endDate: '',
+        startDate: '{{ date('Y-m-d') }}',
+        endDate: '{{ date('Y-m-d', strtotime('+1 day')) }}',
         quantity: 1,
         pricePerDay: {{ $product->rental_price_per_day }},
         
@@ -66,7 +66,7 @@
             $wire.confirmAndCheckout(this.startDate, this.endDate, this.quantity);
         }
     }"
-    @open-cart-modal.window="isOpen = true"
+    @open-cart-modal.window="isOpen = true; $nextTick(() => { if (startDate && endDate) $wire.checkAvailability(startDate, endDate); })"
     @close-cart-modal.window="isOpen = false"
     @keydown.escape.window="isOpen = false">
     

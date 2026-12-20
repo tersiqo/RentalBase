@@ -361,16 +361,25 @@
                         {{-- Form Resi jika Kirim via Kurir --}}
                         <template x-if="!selectedOrder.is_pickup">
                             <div class="space-y-3">
-                                <div>
+                                <div x-data="{ courierSelect: '{{ old('courier_name') }}', customCourier: '' }">
                                     <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
                                         Pilih Ekspedisi <span class="text-red-500">*</span>
                                     </label>
-                                    <select name="courier_name" required class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:ring-orange-500 focus:border-orange-500 px-3 py-2 border">
-                                        <option value="" disabled {{ !old('courier_name') ? 'selected' : '' }}>-- Pilih Kurir --</option>
-                                        @foreach(['JNE', 'J&T Express', 'SiCepat', 'GoSend', 'GrabExpress', 'Kurir Toko'] as $cName)
-                                            <option value="{{ $cName }}" {{ old('courier_name') === $cName ? 'selected' : '' }}>{{ $cName }}</option>
+                                    <select x-model="courierSelect" required class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:ring-orange-500 focus:border-orange-500 px-3 py-2 border">
+                                        <option value="" disabled>-- Pilih Kurir --</option>
+                                        @foreach(['GoSend', 'GrabExpress', 'Lalamove', 'Maxim Delivery', 'SPX Instant', 'Kurir Toko', 'JNE', 'J&T Express', 'SiCepat', 'AnterAja', 'Ninja Xpress'] as $cName)
+                                            <option value="{{ $cName }}">{{ $cName }}</option>
                                         @endforeach
+                                        <option value="__other__">Lainnya (Input Manual)</option>
                                     </select>
+                                    <input type="hidden" name="courier_name" :value="courierSelect === '__other__' ? customCourier : courierSelect">
+                                    <div x-show="courierSelect === '__other__'" x-cloak class="mt-2">
+                                        <input type="text"
+                                               x-model="customCourier"
+                                               :required="courierSelect === '__other__'"
+                                               class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:ring-orange-500 focus:border-orange-500 px-3 py-2 border"
+                                               placeholder="Ketik nama kurir / ekspedisi...">
+                                    </div>
                                 </div>
                                 
                                 <div>

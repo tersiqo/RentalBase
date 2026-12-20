@@ -76,7 +76,7 @@ class TenantRegistrationController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email',
-            'phone' => 'required|string|max:20',
+            'phone' => 'required|string|regex:/^\+?[0-9]{8,20}$/|max:21',
             'password' => 'required|string|min:8|confirmed',
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
@@ -380,7 +380,7 @@ class TenantRegistrationController extends Controller
                 'description' => 'required|string',
                 'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
                 'owner_name' => 'nullable|string|max:255',
-                'phone' => 'required|string|max:20',
+                'phone' => 'required|string|regex:/^\+?[0-9]{8,20}$/|max:21',
                 'address' => 'required|string',
                 'plan_name' => 'required|string|in:starter,business,professional',
                 'terms' => 'required|accepted',
@@ -569,7 +569,7 @@ class TenantRegistrationController extends Controller
             'description' => 'required|string',
             'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             'owner_name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20',
+            'phone' => 'required|string|regex:/^\+?[0-9]{8,20}$/|max:21',
             'address' => 'required|string',
             'plan_name' => 'required|string|in:starter,business,professional',
             'terms' => 'required|accepted',
@@ -591,7 +591,7 @@ class TenantRegistrationController extends Controller
             'logo.mimes' => 'Format file logo harus berupa jpeg, png, jpg, atau gif.',
         ]);
 
-        $logoPath = $user ? $user->avatar : null;
+        $logoPath = $user?->avatar ?: $user?->client?->logo;
         if ($request->hasFile('logo')) {
             $disk = \App\Services\StorageHelper::disk();
             $logoPath = $request->file('logo')->store('clients/logos', $disk);
@@ -643,6 +643,18 @@ class TenantRegistrationController extends Controller
                 'avatar' => $logoPath,
                 'status' => 'pending_setup',
             ]);
+
+            TenantProfile::updateOrCreate(
+                ['client_id' => $client->id],
+                [
+                    'name' => $request->business_name,
+                    'description' => $request->description,
+                    'address' => $request->address,
+                    'whatsapp' => $request->phone,
+                    'subdomain' => $request->subdomain,
+                    'logo_path' => $logoPath,
+                ]
+            );
 
             $initialPaymentStatus = $this->getPrice($request->plan_name) <= 0 ? 'gratis' : 'menunggu';
 
