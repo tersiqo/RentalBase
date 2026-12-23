@@ -105,10 +105,11 @@ Selesai
 
 ## Teknologi
 
-* **Backend:** Laravel / PHP
-* **Database:** PostgreSQL
-* **Database Platform:** Supabase
-* **Frontend:** Laravel Blade / Web Frontend
+* **Backend:** Laravel 13 / PHP 8.3
+* **Frontend:** Laravel Blade, Livewire 4, Tailwind CSS v4, Alpine.js & Vite
+* **Database:** PostgreSQL (Supabase)
+* **Realtime & Notifikasi:** Pusher, Laravel Echo & WebPush
+* **Ekspor & Auth:** DomPDF, Maatwebsite Excel & Laravel Socialite (Google OAuth)
 * **Version Control:** Git & GitHub
 
 ## Struktur Multi-Client
@@ -149,11 +150,9 @@ Setiap proses yang berhubungan dengan data client harus memastikan data hanya da
 
 ## Status Project
 
-**Development**
+**Milestone 3 (Final Release)**
 
-Project saat ini berada pada tahap pengembangan dan implementasi bertahap.
-
-Tahap pengembangan awal berfokus pada:
+Seluruh modul inti hingga pengujian akhir telah diselesaikan:
 
 ```text
 Project Setup
@@ -183,43 +182,43 @@ Owner
 Testing
 ```
 
-## Development
+## Cara Menjalankan Aplikasi (Lokal)
 
-Clone repository:
+1. Clone repository:
 
 ```bash
-git clone https://github.com/USERNAME/RentalBase.git
+git clone https://github.com/tersiqo/RentalBase.git
 cd RentalBase
 ```
 
-Install dependency:
+2. Install dependency PHP dan Node.js:
 
 ```bash
 composer install
+npm install
+npm run build
 ```
 
-Salin konfigurasi environment:
+3. Salin konfigurasi environment & generate application key:
 
 ```bash
 cp .env.example .env
-```
-
-Generate application key:
-
-```bash
 php artisan key:generate
 ```
 
-Konfigurasikan koneksi PostgreSQL pada `.env`, kemudian jalankan migration:
+4. Konfigurasikan koneksi PostgreSQL pada `.env`, kemudian jalankan migrasi & seeder data demo:
 
 ```bash
 php artisan migrate
+php artisan db:seed --class=ProductionMasterDemoSeeder
 ```
 
-Jalankan aplikasi:
+5. Jalankan aplikasi (serta queue worker jika menguji email/notifikasi):
 
 ```bash
 php artisan serve
+# (opsional di terminal terpisah)
+php artisan queue:work
 ```
 
 Aplikasi dapat diakses melalui:
@@ -227,6 +226,18 @@ Aplikasi dapat diakses melalui:
 ```text
 http://127.0.0.1:8000
 ```
+
+## Akun Uji (Demo Seeder)
+
+Akun di bawah ini disediakan melalui `ProductionMasterDemoSeeder` untuk keperluan pengujian (bukan kredensial pribadi):
+
+| Peran            | Halaman Login  | Email                     | Password   | Keterangan                         |
+| ---------------- | -------------- | ------------------------- | ---------- | ---------------------------------- |
+| **Owner Pusat**  | `/owner/login` | `owner@rentalbase.id`     | `12345678` | Verifikasi tenant & langganan      |
+| **Admin Rental** | `/login`       | `budi@babyrental.com`     | `12345678` | Admin toko *Baby Rental Studio*    |
+| **Customer**     | `/login`       | `budi.santoso@gmail.com`  | `12345678` | Akun penyewa contoh                |
+
+*(Akses storefront toko contoh: `/client/babyrental`)*
 
 ## Repository
 
